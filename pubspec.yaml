@@ -1,7 +1,7 @@
 name: turkcha_lugat
-description: Oflayn Turkcha-Ozbekcha Mega Lugat (20,000+ tub soz, kop manoli tahlil va dinamik tuslanishlar)
+description: Oflayn va Onlayn Turkcha-Ozbekcha Mega Lugat, Matn Tarjimon va Flashcards
 publish_to: 'none'
-version: 2.2.0+8
+version: 2.3.0+9
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -12,6 +12,7 @@ dependencies:
   sqflite: ^2.3.0
   path: ^1.8.3
   flutter_tts: ^3.8.5
+  http: ^1.2.0
 
 dev_dependencies:
   flutter_test:
@@ -24,7 +25,7 @@ flutter_launcher_icons:
   ios: false
   image_path: "assets/app_icon.png"
   adaptive_icon_background: "#C61822"
-  adaptive_icon_foreground: "assets/app_icon.png"
+  adaptive_icon_foreground: "#FFFFFF"
 
 flutter:
   uses-material-design: true
