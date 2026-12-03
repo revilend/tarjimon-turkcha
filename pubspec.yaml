@@ -1,7 +1,7 @@
 name: turkcha_lugat
-description: Oflayn va Onlayn Turkcha-Ozbekcha Mega Lugat, Ovozli & Rasmli Tarjimon, Sevimlilar va Quiz
+description: Oflayn va Onlayn Turkcha-Ozbekcha Mega Lugat, Dialog Suhbat, Ovozli & Rasmli Tarjimon, Sevimlilar va Quiz
 publish_to: 'none'
-version: 2.4.0+11
+version: 2.5.0+12
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
