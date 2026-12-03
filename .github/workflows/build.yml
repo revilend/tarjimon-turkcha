@@ -28,7 +28,7 @@ jobs:
           if [ ! -d "android" ]; then
             flutter create --platforms=android --org=uz.lugat --project-name=turkcha_lugat .
           fi
-          find android/app -name "build.gradle*" -exec sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g; s/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 35/g' {} +
+          find android/app -name "build.gradle*" -exec sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/g; s/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/g' {} +
           sed -i 's/android:label="turkcha_lugat"/android:label="Sözlük"/g' android/app/src/main/AndroidManifest.xml
 
       - name: Kutubxonalarni o'rnatish
