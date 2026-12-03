@@ -1,9 +1,12 @@
-name: Build Signed Sozluk APK
+name: Build & Release Signed Sozluk APK
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -81,7 +84,7 @@ jobs:
           BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
           RAW_APK="build/app/outputs/flutter-apk/app-release.apk"
           ALIGNED_APK="build/app/outputs/flutter-apk/app-aligned.apk"
-          SIGNED_APK="build/app/outputs/flutter-apk/sozluk-signed.apk"
+          SIGNED_APK="build/app/outputs/flutter-apk/Sozluk.apk"
 
           "$BUILD_TOOLS/zipalign" -v -p 4 "$RAW_APK" "$ALIGNED_APK"
           "$BUILD_TOOLS/apksigner" sign \
@@ -94,8 +97,20 @@ jobs:
 
           "$BUILD_TOOLS/apksigner" verify --verbose "$SIGNED_APK"
 
-      - name: Imzolangan APK faylini saqlash
+      - name: Imzolangan APK faylini Artifacts ga saqlash
         uses: actions/upload-artifact@v4
         with:
           name: sozluk-signed-apk
-          path: build/app/outputs/flutter-apk/sozluk-signed.apk
+          path: build/app/outputs/flutter-apk/Sozluk.apk
+
+      - name: Releases bo'limida e'lon qilish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Sözlük v1.0.${{ github.run_number }}
+          body: |
+            - 20 000+ so'z va grammatik tahlil
+            - Onlayn va oflayn gap tarjimoni (Turkish ⇄ Uzbek)
+            - Flashcards yodlash rejimi
+          files: build/app/outputs/flutter-apk/Sozluk.apk
+          
