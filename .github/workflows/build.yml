@@ -117,7 +117,8 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: Sözlük v1.0.${{ github.run_number }}
           body: |
-            - Ovozli tarjimon (Mikrofon orqali nutqni aniqlash)
-            - Rasmdan matnni o'qib tarjima qilish (Kamera & Galereya OCR)
-            - Sevimli so'zlar (Yulduzcha), Kun so'zi va 4 variantli Mini Quiz
+            - Dialog (2 kishilik jonli ovozli suhbat rejimi)
+            - Clipboard Search (Nusxalangan matnni avtomatik aniqlash va tarjima)
+            - Sozlamalar: Matn shrift o'lchami va Ovoz tezligi (Audio Playback Speed)
+            - Sevimlilar ichida «YODLASH (LEARN)» tugmasi va 4 variantli Mini Test
           files: build/app/outputs/flutter-apk/Sozluk.apk
