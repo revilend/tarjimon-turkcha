@@ -255,36 +255,27 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
     return [
       {
         'zamon': 'Hozirgi zamon (Şimdiki zaman)',
-        'shakllar':
-            'Ben ${cap(presBase)}um • Sen ${cap(presBase)}sun • O ${cap(presBase)}
-Biz ${cap(presBase)}uz • Siz ${cap(presBase)}sunuz • Onlar ${cap(presBase)}lar'
+        'shakllar': 'Ben ${cap(presBase)}um • Sen ${cap(presBase)}sun • O ${cap(presBase)}\nBiz ${cap(presBase)}uz • Siz ${cap(presBase)}sunuz • Onlar ${cap(presBase)}lar'
       },
       {
         'zamon': 'Aniq oʻtgan zamon (Belirli geçmiş)',
-        'shakllar':
-            'Ben ${cap(pastBase)}m • Sen ${cap(pastBase)}n • O ${cap(pastBase)}
-Biz ${cap(pastBase)}k • Siz ${cap(pastBase)}n${fw}z • Onlar ${cap(pastBase)}l${tw}r'
+        'shakllar': 'Ben ${cap(pastBase)}m • Sen ${cap(pastBase)}n • O ${cap(pastBase)}\nBiz ${cap(pastBase)}k • Siz ${cap(pastBase)}n${fw}z • Onlar ${cap(pastBase)}l${tw}r'
       },
       {
         'zamon': 'Kelasi zamon (Gelecek zaman)',
-        'shakllar':
-            'Ben ${cap(futStem)}$yBuf$futAcag${futV}m • Sen ${cap(futStem)}$yBuf${futAcak}s${futV}n • O ${cap(futStem)}$yBuf$futAcak
-Biz ${cap(futStem)}$yBuf$futAcag${futV}z • Siz ${cap(futStem)}$yBuf${futAcak}s${futV}n${futV}z • Onlar ${cap(futStem)}$yBuf${futAcak}l${tw}r'
+        'shakllar': 'Ben ${cap(futStem)}$yBuf$futAcag${futV}m • Sen ${cap(futStem)}$yBuf${futAcak}s${futV}n • O ${cap(futStem)}$yBuf$futAcak\nBiz ${cap(futStem)}$yBuf$futAcag${futV}z • Siz ${cap(futStem)}$yBuf${futAcak}s${futV}n${futV}z • Onlar ${cap(futStem)}$yBuf${futAcak}l${tw}r'
       },
       {
         'zamon': 'Eshitilgan oʻtgan zamon (-miş)',
-        'shakllar':
-            'Ben ${cap(misBase)}${fw}m • Sen ${cap(misBase)}s${fw}n • O ${cap(misBase)} • Onlar ${cap(misBase)}l${tw}r'
+        'shakllar': 'Ben ${cap(misBase)}${fw}m • Sen ${cap(misBase)}s${fw}n • O ${cap(misBase)} • Onlar ${cap(misBase)}l${tw}r'
       },
       {
         'zamon': 'Boʻlishsiz / Inkor (Olumsuz)',
-        'shakllar':
-            'Hozirgi: ${cap(negPres)} • Oʻtgan: ${cap(negPast)} • Kelasi: ${cap(negFut)}'
+        'shakllar': 'Hozirgi: ${cap(negPres)} • Oʻtgan: ${cap(negPast)} • Kelasi: ${cap(negFut)}'
       },
       {
         'zamon': 'Zarurat va Buyruq mayli',
-        'shakllar':
-            'Buyruq: ${cap(stem)}! • Zarurat: ${cap(stem)}$meli (kerak) • Istak: ${cap(futStem)}$yBuf${tw == "a" ? "alım" : "elim"}'
+        'shakllar': 'Buyruq: ${cap(stem)}! • Zarurat: ${cap(stem)}$meli (kerak) • Istak: ${cap(futStem)}$yBuf${tw == "a" ? "alım" : "elim"}'
       },
     ];
   }
