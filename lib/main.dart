@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -13,7 +14,269 @@ import 'package:sqflite/sqflite.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const TurkchaLugatApp());
+}
+
+// Boshqa ilovalar ustida suzib yuruvchi jonli tarjimon oynasi (Overlay Entry Point)
+@pragma("vm:entry-point")
+void overlayMain() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(
+    const MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: SuzuvchiTarjimonOyna(),
+    ),
+  );
+}
+
+class SuzuvchiTarjimonOyna extends StatefulWidget {
+  const SuzuvchiTarjimonOyna({super.key});
+
+  @override
+  State<SuzuvchiTarjimonOyna> createState() => _SuzuvchiTarjimonOynaState();
+}
+
+class _SuzuvchiTarjimonOynaState extends State<SuzuvchiTarjimonOyna> {
+  bool _kengaytirilgan = false;
+  bool _trToUz = true;
+  final TextEditingController _ctrl = TextEditingController();
+  String _natija = '';
+  bool _yuklanmoqda = false;
+
+  Future<void> _tarjima() async {
+    final q = _ctrl.text.trim();
+    if (q.isEmpty) return;
+    setState(() => _yuklanmoqda = true);
+
+    final sl = _trToUz ? 'tr' : 'uz';
+    final tl = _trToUz ? 'uz' : 'tr';
+    try {
+      final uri = Uri.parse(
+        'https://translate.googleapis.com/translate_a/single?client=gtx&sl=$sl&tl=$tl&dt=t&q=${Uri.encodeComponent(q)}',
+      );
+      final resp = await http.get(uri, headers: {
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36',
+      }).timeout(const Duration(seconds: 7));
+
+      if (resp.statusCode == 200) {
+        final decoded = jsonDecode(resp.body);
+        final buf = StringBuffer();
+        if (decoded is List && decoded.isNotEmpty && decoded[0] is List) {
+          for (var part in decoded[0]) {
+            if (part is List && part.isNotEmpty && part[0] != null) {
+              buf.write(part[0].toString());
+            }
+          }
+        }
+        setState(() {
+          _natija = buf.toString().trim();
+          _yuklanmoqda = false;
+        });
+        return;
+      }
+    } catch (_) {}
+    setState(() {
+      _natija = 'Internetni tekshiring';
+      _yuklanmoqda = false;
+    });
+  }
+
+  Future<void> _buferdanTarjima() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (data?.text != null && data!.text!.trim().isNotEmpty) {
+      _ctrl.text = data.text!.trim();
+      await _tarjima();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_kengaytirilgan) {
+      return Material(
+        color: Colors.transparent,
+        child: Center(
+          child: GestureDetector(
+            onTap: () async {
+              await FlutterOverlayWindow.resizeOverlay(330, 310, true);
+              setState(() => _kengaytirilgan = true);
+              await _buferdanTarjima();
+            },
+            child: Container(
+              width: 58,
+              height: 58,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF991B1B), Color(0xFF7C3AED)],
+                ),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 2),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.35),
+                    blurRadius: 8,
+                  ),
+                ],
+              ),
+              child: const Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.translate, color: Colors.white, size: 22),
+                  Text(
+                    'TR⇄UZ',
+                    style: TextStyle(
+                      color: Colors.amberAccent,
+                      fontSize: 9,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0F172A),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFF7C3AED), width: 1.5),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.45),
+              blurRadius: 14,
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                GestureDetector(
+                  onTap: () {
+                    setState(() {
+                      _trToUz = !_trToUz;
+                      if (_natija.isNotEmpty) {
+                        final tmp = _ctrl.text;
+                        _ctrl.text = _natija;
+                        _natija = tmp;
+                      }
+                    });
+                  },
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF7C3AED),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      _trToUz ? 'Turkish ⇄ Uzbek' : 'Uzbek ⇄ Turkish',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  icon: const Icon(Icons.content_paste,
+                      color: Colors.amberAccent, size: 18),
+                  onPressed: _buferdanTarjima,
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  icon: const Icon(Icons.minimize_rounded,
+                      color: Colors.white70, size: 20),
+                  onPressed: () async {
+                    setState(() => _kengaytirilgan = false);
+                    await FlutterOverlayWindow.resizeOverlay(64, 64, true);
+                  },
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  icon: const Icon(Icons.close_rounded,
+                      color: Colors.redAccent, size: 20),
+                  onPressed: () async {
+                    await FlutterOverlayWindow.closeOverlay();
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _ctrl,
+              style: const TextStyle(color: Colors.white, fontSize: 14),
+              decoration: InputDecoration(
+                hintText: 'Soʻz yoki gap yozing...',
+                hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
+                filled: true,
+                fillColor: const Color(0xFF1E293B),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                suffixIcon: IconButton(
+                  icon: const Icon(Icons.send_rounded,
+                      color: Color(0xFF818CF8), size: 20),
+                  onPressed: _tarjima,
+                ),
+              ),
+              onSubmitted: (_) => _tarjima(),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E293B),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: _yuklanmoqda
+                    ? const Center(
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : SingleChildScrollView(
+                        child: Text(
+                          _natija.isEmpty
+                              ? 'Matnni nusxalang yoki yozing...'
+                              : _natija,
+                          style: TextStyle(
+                            color: _natija.isEmpty
+                                ? Colors.white38
+                                : const Color(0xFF4DD0E1),
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class TurkchaLugatApp extends StatefulWidget {
@@ -158,6 +421,9 @@ class _AsosiyEkranState extends State<AsosiyEkran> with WidgetsBindingObserver {
   final FlutterTts _flutterTts = FlutterTts();
   bool _yuklanmoqda = true;
 
+  static const MethodChannel _processTextChannel =
+      MethodChannel('uz.lugat/process_text');
+
   @override
   void initState() {
     super.initState();
@@ -166,6 +432,190 @@ class _AsosiyEkranState extends State<AsosiyEkran> with WidgetsBindingObserver {
     _sevimlilarniYuklash();
     _bazaniTayyorlash();
     _buferniTekshir();
+    _tanlanganMatnniTingla();
+  }
+
+  Future<void> _tanlanganMatnniTingla() async {
+    _processTextChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onTextSelected') {
+        final matn = call.arguments?.toString().trim() ?? '';
+        if (matn.isNotEmpty && mounted) {
+          _tezkorTarjimaDialogOch(matn);
+        }
+      }
+    });
+
+    try {
+      final initialText =
+          await _processTextChannel.invokeMethod<String>('getInitialSelectedText');
+      if (initialText != null && initialText.trim().isNotEmpty && mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _tezkorTarjimaDialogOch(initialText.trim());
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _tezkorTarjimaDialogOch(String matn) async {
+    String natija = 'Tarjima qilinmoqda...';
+    bool trToUz = true;
+
+    Future<String> fetchTr(String q, bool toUz) async {
+      final sl = toUz ? 'tr' : 'uz';
+      final tl = toUz ? 'uz' : 'tr';
+      try {
+        final uri = Uri.parse(
+          'https://translate.googleapis.com/translate_a/single?client=gtx&sl=$sl&tl=$tl&dt=t&q=${Uri.encodeComponent(q)}',
+        );
+        final resp = await http.get(uri, headers: {
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36',
+        }).timeout(const Duration(seconds: 7));
+        if (resp.statusCode == 200) {
+          final decoded = jsonDecode(resp.body);
+          final buf = StringBuffer();
+          if (decoded is List && decoded.isNotEmpty && decoded[0] is List) {
+            for (var part in decoded[0]) {
+              if (part is List && part.isNotEmpty && part[0] != null) {
+                buf.write(part[0].toString());
+              }
+            }
+          }
+          if (buf.toString().trim().isNotEmpty) {
+            return buf.toString().trim();
+          }
+        }
+      } catch (_) {}
+      return 'Tarjima topilmadi (internetni tekshiring)';
+    }
+
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (context, setDState) {
+          if (natija == 'Tarjima qilinmoqda...') {
+            fetchTr(matn, trToUz).then((res) {
+              if (context.mounted) {
+                setDState(() => natija = res);
+              }
+            });
+          }
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(22),
+            ),
+            title: Row(
+              children: [
+                const Icon(Icons.translate, color: Color(0xFF7C3AED)),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text('Tezkor Tarjima',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                TextButton(
+                  onPressed: () {
+                    setDState(() {
+                      trToUz = !trToUz;
+                      natija = 'Tarjima qilinmoqda...';
+                    });
+                  },
+                  child: Text(trToUz ? 'TR → UZ' : 'UZ → TR'),
+                ),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(matn, style: const TextStyle(fontSize: 15)),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  natija,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF10B981),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.volume_up_rounded),
+                onPressed: () =>
+                    _ovozliOqish(natija, til: trToUz ? 'uz-UZ' : 'tr-TR'),
+              ),
+              IconButton(
+                icon: const Icon(Icons.copy_rounded),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: natija));
+                  Navigator.pop(dCtx);
+                },
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dCtx),
+                child: const Text('Yopish'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _suzuvchiTarjimonniYoq() async {
+    final status = await FlutterOverlayWindow.isPermissionGranted();
+    if (!status) {
+      final granted = await FlutterOverlayWindow.requestPermission();
+      if (granted != true) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                  'Boshqa ilovalar ustida koʻrsatish ruxsatini yoqing!'),
+            ),
+          );
+        }
+        return;
+      }
+    }
+
+    final isActive = await FlutterOverlayWindow.isActive();
+    if (isActive) {
+      await FlutterOverlayWindow.closeOverlay();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Suzuvchi tarjimon oʻchirildi')),
+        );
+      }
+    } else {
+      await FlutterOverlayWindow.showOverlay(
+        enableDrag: true,
+        overlayTitle: "Sözlük Tarjimon",
+        overlayContent: "Boshqa ilovalar ustida tezkor tarjima",
+        flag: OverlayFlag.focusPointer,
+        visibility: NotificationVisibility.visibilityPublic,
+        positionGravity: PositionGravity.auto,
+        width: 64,
+        height: 64,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Suzuvchi TR⇄UZ tugmasi yoqildi! Endi boshqa ilovalarga oʻtishingiz mumkin.'),
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -594,6 +1044,25 @@ class _AsosiyEkranState extends State<AsosiyEkran> with WidgetsBindingObserver {
                       setModalState(() {});
                     },
                   ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFF7C3AED),
+                      child: Icon(Icons.picture_in_picture_alt_rounded,
+                          color: Colors.white),
+                    ),
+                    title: const Text('Suzuvchi tarjimon (Floating Bubble)',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: const Text(
+                        'Boshqa ilovalar ustida TR⇄UZ tugmasini yoqish/oʻchirish'),
+                    trailing: FilledButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _suzuvchiTarjimonniYoq();
+                      },
+                      child: const Text('Yoqish'),
+                    ),
+                  ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Dialog rejimida avtomatik talaffuz',
@@ -799,6 +1268,12 @@ class _AsosiyEkranState extends State<AsosiyEkran> with WidgetsBindingObserver {
                             ),
                           ),
                           const SizedBox(width: 4),
+                          IconButton(
+                            onPressed: _suzuvchiTarjimonniYoq,
+                            icon: const Icon(Icons.picture_in_picture_alt_rounded,
+                                color: Colors.amberAccent, size: 20),
+                            tooltip: 'Suzuvchi tarjimon (Boshqa ilovalar ustida)',
+                          ),
                           IconButton(
                             onPressed: _sozlamalarOynasi,
                             icon: const Icon(Icons.tune_rounded,
