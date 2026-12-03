@@ -30,7 +30,7 @@ jobs:
           fi
           find android/app -name "build.gradle*" -exec sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/g; s/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/g' {} +
           sed -i 's/android:label="turkcha_lugat"/android:label="Sözlük"/g' android/app/src/main/AndroidManifest.xml
-          python3 -c 'import os; p_kts="android/build.gradle.kts"; p_gr="android/build.gradle"; open(p_kts,"a").write("\nsubprojects { afterEvaluate { if (plugins.hasPlugin(\"com.android.library\") || plugins.hasPlugin(\"com.android.application\")) { extensions.configure<com.android.build.gradle.BaseExtension> { compileSdkVersion(36) } } } }\n") if os.path.exists(p_kts) else open(p_gr,"a").write("\nsubprojects { afterEvaluate { if (project.hasProperty(\"android\")) { android { compileSdkVersion 36 } } } }\n")'
+          python3 -c 'import os; p_kts="android/build.gradle.kts"; p_gr="android/build.gradle"; open(p_kts,"a").write("\nsubprojects { val applySdk: Project.() -> Unit = { if (plugins.hasPlugin(\"com.android.library\") || plugins.hasPlugin(\"com.android.application\")) { extensions.configure<com.android.build.gradle.BaseExtension> { compileSdkVersion(36) } } }; if (state.executed) applySdk() else afterEvaluate { applySdk() } }\n") if os.path.exists(p_kts) else open(p_gr,"a").write("\nsubprojects { def applySdk = { if (project.hasProperty(\"android\")) { android { compileSdkVersion 36 } } }; if (state.executed) applySdk() else afterEvaluate(applySdk) }\n")'
 
       - name: Kutubxonalarni o'rnatish
         run: flutter pub get
