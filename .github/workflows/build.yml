@@ -1,0 +1,83 @@
+name: Build Signed Turkcha Lugat APK & AAB
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kodni yuklab olish
+        uses: actions/checkout@v4
+
+      - name: Java 17 sozlash
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Flutter sozlash
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Android platforma fayllarini yaratish
+        run: |
+          if [ ! -d "android" ]; then
+            flutter create --platforms=android --org=uz.lugat --project-name=turkcha_lugat .
+          fi
+
+      - name: Kutubxonalarni o'rnatish
+        run: flutter pub get
+
+      - name: Raqamli kalit (Keystore) yaratish yoki tiklash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+        run: |
+          mkdir -p signing
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > signing/release.jks
+            echo "STORE_PASS=$KEYSTORE_PASS" >> $GITHUB_ENV
+            echo "ALIAS_NAME=$KEY_ALIAS" >> $GITHUB_ENV
+            echo "ALIAS_PASS=$KEY_PASS" >> $GITHUB_ENV
+          else
+            keytool -genkeypair -v               -keystore signing/release.jks               -keyalg RSA -keysize 2048 -validity 10000               -alias turkcha_lugat_key               -storepass TurkchaLugat2026!               -keypass TurkchaLugat2026!               -dname "CN=Turkcha Lugat, OU=Mobile, O=UzLugat, L=Tashkent, S=Tashkent, C=UZ"
+            echo "STORE_PASS=TurkchaLugat2026!" >> $GITHUB_ENV
+            echo "ALIAS_NAME=turkcha_lugat_key" >> $GITHUB_ENV
+            echo "ALIAS_PASS=TurkchaLugat2026!" >> $GITHUB_ENV
+          fi
+
+      - name: Android signing konfiguratsiyasini ulash
+        run: |
+          cat << 'EOF' > android/key.properties
+          storePassword=${{ env.STORE_PASS }}
+          keyPassword=${{ env.ALIAS_PASS }}
+          keyAlias=${{ env.ALIAS_NAME }}
+          storeFile=${{ github.workspace }}/signing/release.jks
+          EOF
+
+      - name: Release APK yig'ish
+        run: flutter build apk --release
+
+      - name: APK faylini rasmiy imzolash va tekshirish (zipalign + apksigner)
+        run: |
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          RAW_APK="build/app/outputs/flutter-apk/app-release.apk"
+          ALIGNED_APK="build/app/outputs/flutter-apk/app-aligned.apk"
+          SIGNED_APK="build/app/outputs/flutter-apk/turkcha-lugat-signed.apk"
+
+          "$BUILD_TOOLS/zipalign" -v -p 4 "$RAW_APK" "$ALIGNED_APK"
+          "$BUILD_TOOLS/apksigner" sign             --ks signing/release.jks             --ks-pass "pass:${{ env.STORE_PASS }}"             --ks-key-alias "${{ env.ALIAS_NAME }}"             --key-pass "pass:${{ env.ALIAS_PASS }}"             --out "$SIGNED_APK"             "$ALIGNED_APK"
+
+          "$BUILD_TOOLS/apksigner" verify --verbose "$SIGNED_APK"
+
+      - name: Imzolangan APK faylini saqlash
+        uses: actions/upload-artifact@v4
+        with:
+          name: turkcha-lugat-signed-apk
+          path: build/app/outputs/flutter-apk/turkcha-lugat-signed.apk
