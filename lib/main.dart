@@ -719,7 +719,7 @@ class _AsosiyEkranState extends State<AsosiyEkran> with WidgetsBindingObserver {
     if (jami > 0) {
       final now = DateTime.now();
       final daySeed = now.year * 1000 + now.month * 32 + now.day;
-      final kunOffset = daySeed % min(jami, 250);
+      final kunOffset = (daySeed % min(jami, 250)).toInt();
       final kunRes = await _db!.query('sozlar', limit: 1, offset: kunOffset);
       if (kunRes.isNotEmpty) {
         _kunSozi = kunRes.first;
