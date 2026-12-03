@@ -26,13 +26,20 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Android platforma fayllarini yaratish
+      - name: Android platforma fayllarini yaratish va Internet ruxsatini ulash
         run: |
           if [ ! -d "android" ]; then
             flutter create --platforms=android --org=uz.lugat --project-name=turkcha_lugat .
           fi
           find android/app -name "build.gradle*" -exec sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/g; s/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/g' {} +
           sed -i 's/android:label="turkcha_lugat"/android:label="Sözlük"/g' android/app/src/main/AndroidManifest.xml
+          python3 -c '
+          p = "android/app/src/main/AndroidManifest.xml"
+          txt = open(p, "r", encoding="utf-8").read()
+          if "android.permission.INTERNET" not in txt:
+              txt = txt.replace("<application", "<uses-permission android:name=\"android.permission.INTERNET\"/>\n    <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>\n    <application", 1)
+              open(p, "w", encoding="utf-8").write(txt)
+          '
           python3 -c 'import os; p_kts="android/build.gradle.kts"; p_gr="android/build.gradle"; open(p_kts,"a").write("\nsubprojects { val applySdk: Project.() -> Unit = { if (plugins.hasPlugin(\"com.android.library\") || plugins.hasPlugin(\"com.android.application\")) { extensions.configure<com.android.build.gradle.BaseExtension> { compileSdkVersion(36) } } }; if (state.executed) applySdk() else afterEvaluate { applySdk() } }\n") if os.path.exists(p_kts) else open(p_gr,"a").write("\nsubprojects { def applySdk = { if (project.hasProperty(\"android\")) { android { compileSdkVersion 36 } } }; if (state.executed) applySdk() else afterEvaluate(applySdk) }\n")'
 
       - name: Kutubxonalarni o'rnatish
@@ -109,8 +116,7 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: Sözlük v1.0.${{ github.run_number }}
           body: |
+            - Google Tarjimon (onlayn gap va matn tarjimasi) ulandi
             - 20 000+ so'z va grammatik tahlil
-            - Onlayn va oflayn gap tarjimoni (Turkish ⇄ Uzbek)
             - Flashcards yodlash rejimi
           files: build/app/outputs/flutter-apk/Sozluk.apk
-          
