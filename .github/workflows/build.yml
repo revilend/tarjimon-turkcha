@@ -1,4 +1,4 @@
-name: Build Signed Turkcha Lugat APK & AAB
+name: Build Signed Sozluk APK
 
 on:
   push:
@@ -58,7 +58,7 @@ jobs:
               -alias turkcha_lugat_key \
               -storepass TurkchaLugat2026! \
               -keypass TurkchaLugat2026! \
-              -dname "CN=Turkcha Lugat, OU=Mobile, O=UzLugat, L=Tashkent, S=Tashkent, C=UZ"
+              -dname "CN=Sozluk, OU=Mobile, O=UzLugat, L=Tashkent, S=Tashkent, C=UZ"
             echo "STORE_PASS=TurkchaLugat2026!" >> $GITHUB_ENV
             echo "ALIAS_NAME=turkcha_lugat_key" >> $GITHUB_ENV
             echo "ALIAS_PASS=TurkchaLugat2026!" >> $GITHUB_ENV
@@ -81,7 +81,7 @@ jobs:
           BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
           RAW_APK="build/app/outputs/flutter-apk/app-release.apk"
           ALIGNED_APK="build/app/outputs/flutter-apk/app-aligned.apk"
-          SIGNED_APK="build/app/outputs/flutter-apk/turkcha-lugat-signed.apk"
+          SIGNED_APK="build/app/outputs/flutter-apk/sozluk-signed.apk"
 
           "$BUILD_TOOLS/zipalign" -v -p 4 "$RAW_APK" "$ALIGNED_APK"
           "$BUILD_TOOLS/apksigner" sign \
@@ -97,6 +97,5 @@ jobs:
       - name: Imzolangan APK faylini saqlash
         uses: actions/upload-artifact@v4
         with:
-          name: turkcha-lugat-signed-apk
-          path: build/app/outputs/flutter-apk/turkcha-lugat-signed.apk
-          
+          name: sozluk-signed-apk
+          path: build/app/outputs/flutter-apk/sozluk-signed.apk
