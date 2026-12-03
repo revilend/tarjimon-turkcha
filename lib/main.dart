@@ -24,7 +24,37 @@ class TurkchaLugatApp extends StatefulWidget {
 }
 
 class _TurkchaLugatAppState extends State<TurkchaLugatApp> {
-  bool _tungiRejim = true; // Zamonaviy tungi ko'k/qora va issiq qaymoqrang rejimlar
+  bool _tungiRejim = true;
+  double _shriftMasshtabi = 1.0; // 0.9 (Kichik), 1.0 (O'rtacha), 1.2 (Katta)
+  double _ovozTezligi = 0.48; // 0.32 (Sekin), 0.48 (O'rtacha), 0.68 (Tez)
+  bool _clipboardAvto = true;
+  bool _dialogAvtoOvoz = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _sozlamalarniYuklash();
+  }
+
+  Future<void> _sozlamalarniYuklash() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _tungiRejim = prefs.getBool('tungi_rejim') ?? true;
+      _shriftMasshtabi = prefs.getDouble('shrift_masshtab') ?? 1.0;
+      _ovozTezligi = prefs.getDouble('ovoz_tezligi') ?? 0.48;
+      _clipboardAvto = prefs.getBool('clipboard_avto') ?? true;
+      _dialogAvtoOvoz = prefs.getBool('dialog_avto_ovoz') ?? true;
+    });
+  }
+
+  Future<void> _sozlamaniSaqlash() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('tungi_rejim', _tungiRejim);
+    await prefs.setDouble('shrift_masshtab', _shriftMasshtabi);
+    await prefs.setDouble('ovoz_tezligi', _ovozTezligi);
+    await prefs.setBool('clipboard_avto', _clipboardAvto);
+    await prefs.setBool('dialog_avto_ovoz', _dialogAvtoOvoz);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,10 +84,29 @@ class _TurkchaLugatAppState extends State<TurkchaLugatApp> {
       ),
       home: AsosiyEkran(
         tungiRejim: _tungiRejim,
+        shriftMasshtabi: _shriftMasshtabi,
+        ovozTezligi: _ovozTezligi,
+        clipboardAvto: _clipboardAvto,
+        dialogAvtoOvoz: _dialogAvtoOvoz,
         onRejimAlmashtir: () {
-          setState(() {
-            _tungiRejim = !_tungiRejim;
-          });
+          setState(() => _tungiRejim = !_tungiRejim);
+          _sozlamaniSaqlash();
+        },
+        onShriftOzgardi: (val) {
+          setState(() => _shriftMasshtabi = val);
+          _sozlamaniSaqlash();
+        },
+        onTezlikOzgardi: (val) {
+          setState(() => _ovozTezligi = val);
+          _sozlamaniSaqlash();
+        },
+        onClipboardOzgardi: (val) {
+          setState(() => _clipboardAvto = val);
+          _sozlamaniSaqlash();
+        },
+        onDialogOvozOzgardi: (val) {
+          setState(() => _dialogAvtoOvoz = val);
+          _sozlamaniSaqlash();
         },
       ),
     );
@@ -66,19 +115,35 @@ class _TurkchaLugatAppState extends State<TurkchaLugatApp> {
 
 class AsosiyEkran extends StatefulWidget {
   final bool tungiRejim;
+  final double shriftMasshtabi;
+  final double ovozTezligi;
+  final bool clipboardAvto;
+  final bool dialogAvtoOvoz;
   final VoidCallback onRejimAlmashtir;
+  final ValueChanged<double> onShriftOzgardi;
+  final ValueChanged<double> onTezlikOzgardi;
+  final ValueChanged<bool> onClipboardOzgardi;
+  final ValueChanged<bool> onDialogOvozOzgardi;
 
   const AsosiyEkran({
     super.key,
     required this.tungiRejim,
+    required this.shriftMasshtabi,
+    required this.ovozTezligi,
+    required this.clipboardAvto,
+    required this.dialogAvtoOvoz,
     required this.onRejimAlmashtir,
+    required this.onShriftOzgardi,
+    required this.onTezlikOzgardi,
+    required this.onClipboardOzgardi,
+    required this.onDialogOvozOzgardi,
   });
 
   @override
   State<AsosiyEkran> createState() => _AsosiyEkranState();
 }
 
-class _AsosiyEkranState extends State<AsosiyEkran> {
+class _AsosiyEkranState extends State<AsosiyEkran> with WidgetsBindingObserver {
   int _tanlanganTab = 0;
   Database? _db;
   List<Map<String, dynamic>> _filtrlanganSozlar = [];
@@ -87,6 +152,8 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
   int _jamiSozSoni = 0;
   Set<String> _sevimlilar = {};
   Map<String, dynamic>? _kunSozi;
+  String? _buferMatni;
+  String _oxirgiTekshirilganBufer = '';
   final TextEditingController _qidiruvController = TextEditingController();
   final FlutterTts _flutterTts = FlutterTts();
   bool _yuklanmoqda = true;
@@ -94,9 +161,54 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _ttsSozlash();
     _sevimlilarniYuklash();
     _bazaniTayyorlash();
+    _buferniTekshir();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _qidiruvController.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _buferniTekshir();
+    }
+  }
+
+  Future<void> _buferniTekshir() async {
+    if (!widget.clipboardAvto) return;
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final txt = data?.text?.trim() ?? '';
+      if (txt.isNotEmpty &&
+          txt != _oxirgiTekshirilganBufer &&
+          txt.length <= 400) {
+        _oxirgiTekshirilganBufer = txt;
+        if (mounted) {
+          setState(() {
+            _buferMatni = txt;
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _ttsSozlash() async {
+    await _flutterTts.setLanguage("tr-TR");
+    await _flutterTts.setSpeechRate(widget.ovozTezligi);
+  }
+
+  Future<void> _ovozliOqish(String matn, {String til = "tr-TR"}) async {
+    await _flutterTts.setSpeechRate(widget.ovozTezligi);
+    await _flutterTts.setLanguage(til);
+    await _flutterTts.speak(matn);
   }
 
   Future<void> _sevimlilarniYuklash() async {
@@ -120,16 +232,6 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
     if (_tanlanganGuruh == '⭐ Sevimlilar') {
       await _filtrlash();
     }
-  }
-
-  Future<void> _ttsSozlash() async {
-    await _flutterTts.setLanguage("tr-TR");
-    await _flutterTts.setSpeechRate(0.48);
-  }
-
-  Future<void> _ovozliOqish(String matn, {String til = "tr-TR"}) async {
-    await _flutterTts.setLanguage(til);
-    await _flutterTts.speak(matn);
   }
 
   String _normallashtir(String s) {
@@ -377,6 +479,161 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
     ];
   }
 
+  void _sozlamalarOynasi() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) {
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.tune_rounded,
+                          color: Color(0xFF7C3AED), size: 24),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Ilova sozlamalari',
+                        style: TextStyle(
+                            fontSize: 19, fontWeight: FontWeight.bold),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  const Divider(),
+                  const SizedBox(height: 6),
+                  const Text('Matn oʻlchami (Text Size):',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      _sozlamaChip(
+                        label: 'Kichik',
+                        tanlangan: widget.shriftMasshtabi == 0.9,
+                        onTap: () {
+                          widget.onShriftOzgardi(0.9);
+                          setModalState(() {});
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      _sozlamaChip(
+                        label: 'Oʻrtacha',
+                        tanlangan: widget.shriftMasshtabi == 1.0,
+                        onTap: () {
+                          widget.onShriftOzgardi(1.0);
+                          setModalState(() {});
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      _sozlamaChip(
+                        label: 'Katta',
+                        tanlangan: widget.shriftMasshtabi == 1.2,
+                        onTap: () {
+                          widget.onShriftOzgardi(1.2);
+                          setModalState(() {});
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('Ovozli oʻqish tezligi (Audio Playback Speed):',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      _sozlamaChip(
+                        label: 'Sekin (0.7x)',
+                        tanlangan: widget.ovozTezligi == 0.32,
+                        onTap: () {
+                          widget.onTezlikOzgardi(0.32);
+                          setModalState(() {});
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      _sozlamaChip(
+                        label: 'Normal (1.0x)',
+                        tanlangan: widget.ovozTezligi == 0.48,
+                        onTap: () {
+                          widget.onTezlikOzgardi(0.48);
+                          setModalState(() {});
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      _sozlamaChip(
+                        label: 'Tez (1.3x)',
+                        tanlangan: widget.ovozTezligi == 0.68,
+                        onTap: () {
+                          widget.onTezlikOzgardi(0.68);
+                          setModalState(() {});
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Nusxalangan matnni aniqlash (Clipboard)',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: const Text(
+                        'Boshqa ilovadan Copy qilingan matnni darhol taklif qiladi'),
+                    value: widget.clipboardAvto,
+                    onChanged: (v) {
+                      widget.onClipboardOzgardi(v);
+                      setModalState(() {});
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Dialog rejimida avtomatik talaffuz',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: const Text(
+                        'Suhbatda tarjima tayyor boʻlganda ovoz chiqarib oʻqiydi'),
+                    value: widget.dialogAvtoOvoz,
+                    onChanged: (v) {
+                      widget.onDialogOvozOzgardi(v);
+                      setModalState(() {});
+                    },
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _sozlamaChip({
+    required String label,
+    required bool tanlangan,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: ChoiceChip(
+        label: Center(child: Text(label)),
+        selected: tanlangan,
+        onSelected: (_) => onTap(),
+        selectedColor: const Color(0xFF7C3AED),
+        labelStyle: TextStyle(
+          color: tanlangan ? Colors.white : null,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
   Widget _ajratilganMatn(String matn, String qidiruv, TextStyle asosiyStyle,
       Color highlightBg, Color highlightText) {
     if (qidiruv.trim().isEmpty) {
@@ -419,8 +676,60 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
     return Scaffold(
       body: Column(
         children: [
-          // Yuqori sarlavha paneli (Lug'at va Flashcards uchun)
-          if (_tanlanganTab != 1)
+          // Clipboard Search tezkor banneri (agar nusxalangan matn aniqlansa)
+          if (_buferMatni != null && _buferMatni!.isNotEmpty)
+            Material(
+              color: const Color(0xFF4C1D95),
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.content_paste_go_rounded,
+                          color: Colors.amberAccent, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Nusxalangan: "${_buferMatni!}"',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 13),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          setState(() {
+                            _tanlanganTab = 1;
+                          });
+                        },
+                        style: TextButton.styleFrom(
+                          backgroundColor: Colors.amberAccent,
+                          foregroundColor: Colors.black,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 2),
+                        ),
+                        child: const Text('Tarjima',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close,
+                            color: Colors.white70, size: 18),
+                        onPressed: () {
+                          setState(() {
+                            _buferMatni = null;
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+          if (_tanlanganTab != 1 && _tanlanganTab != 2)
             Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -441,6 +750,7 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                 ],
               ),
               child: SafeArea(
+                top: _buferMatni == null,
                 bottom: false,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
@@ -488,7 +798,13 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            onPressed: _sozlamalarOynasi,
+                            icon: const Icon(Icons.tune_rounded,
+                                color: Colors.white, size: 20),
+                            tooltip: 'Sozlamalar',
+                          ),
                           IconButton(
                             onPressed: widget.onRejimAlmashtir,
                             icon: Icon(
@@ -496,11 +812,9 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                                   ? Icons.light_mode_rounded
                                   : Icons.dark_mode_rounded,
                               color: Colors.white,
+                              size: 20,
                             ),
                             tooltip: isDark ? 'Kunduzgi fon' : 'Tungi fon',
-                            style: IconButton.styleFrom(
-                              backgroundColor: Colors.white.withOpacity(0.16),
-                            ),
                           ),
                         ],
                       ),
@@ -562,7 +876,6 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
               ),
             ),
 
-          // Asosiy ekran bo'limlari
           Expanded(
             child: _yuklanmoqda
                 ? const Center(child: CircularProgressIndicator())
@@ -572,20 +885,34 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                         ? OnlaynTarjimonBolimi(
                             db: _db,
                             tungiRejim: isDark,
+                            shriftMasshtabi: widget.shriftMasshtabi,
+                            boshlangichBufer: _buferMatni,
+                            onBuferIshlatildi: () {
+                              setState(() => _buferMatni = null);
+                            },
                             onRejimAlmashtir: widget.onRejimAlmashtir,
+                            onSozlamalarOch: _sozlamalarOynasi,
                             onOvozliOqish: _ovozliOqish,
                           )
-                        : FlashcardsBolimi(
-                            sozlar: _filtrlanganSozlar,
-                            guruhlar: _guruhlar,
-                            tanlanganGuruh: _tanlanganGuruh,
-                            tungiRejim: isDark,
-                            onGuruhTanlandi: (yangiGuruh) {
-                              _tanlanganGuruh = yangiGuruh;
-                              _filtrlash();
-                            },
-                            onOvozliOqish: (matn) => _ovozliOqish(matn),
-                          ),
+                        : _tanlanganTab == 2
+                            ? DialogSuhbatBolimi(
+                                tungiRejim: isDark,
+                                shriftMasshtabi: widget.shriftMasshtabi,
+                                avtoOvoz: widget.dialogAvtoOvoz,
+                                onSozlamalarOch: _sozlamalarOynasi,
+                                onOvozliOqish: _ovozliOqish,
+                              )
+                            : FlashcardsBolimi(
+                                sozlar: _filtrlanganSozlar,
+                                guruhlar: _guruhlar,
+                                tanlanganGuruh: _tanlanganGuruh,
+                                tungiRejim: isDark,
+                                onGuruhTanlandi: (yangiGuruh) {
+                                  _tanlanganGuruh = yangiGuruh;
+                                  _filtrlash();
+                                },
+                                onOvozliOqish: (matn) => _ovozliOqish(matn),
+                              ),
           ),
         ],
       ),
@@ -613,9 +940,15 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
             label: 'Tarjimon',
           ),
           NavigationDestination(
+            icon: Icon(Icons.record_voice_over_outlined),
+            selectedIcon:
+                Icon(Icons.record_voice_over, color: Color(0xFF0284C7)),
+            label: 'Dialog',
+          ),
+          NavigationDestination(
             icon: Icon(Icons.style_outlined),
             selectedIcon: Icon(Icons.style, color: Color(0xFF00695C)),
-            label: 'Flashcards',
+            label: 'Yodlash',
           ),
         ],
       ),
@@ -624,6 +957,7 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
 
   Widget _lugatBolimi(BuildContext context) {
     final isDark = widget.tungiRejim;
+    final scale = widget.shriftMasshtabi;
     final qidiruvMatni = _qidiruvController.text;
     final normQidiruv = _normallashtir(qidiruvMatni);
 
@@ -636,7 +970,7 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
           child: SizedBox(
             height: 38,
             child: ListView.separated(
@@ -677,6 +1011,36 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
             ),
           ),
         ),
+
+        // Sevimlilar ichida «YODLASH (LEARN)» tugmasi (videodagi kabi)
+        if (_tanlanganGuruh == '⭐ Sevimlilar' &&
+            _filtrlanganSozlar.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _tanlanganTab = 3; // Yodlash / Flashcards bo'limiga o'tish
+                  });
+                },
+                icon: const Icon(Icons.school_rounded),
+                label: Text(
+                    'SAQLANGAN ${_filtrlanganSozlar.length} TA SOʻZNI YODLASH (LEARN)'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF00695C),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+        // Kun so'zi banneri
         if (qidiruvMatni.isEmpty &&
             _tanlanganGuruh == 'Barchasi' &&
             _kunSozi != null)
@@ -708,7 +1072,7 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                         Text(
                           'KUN SOʻZI • ${_kunSozi!['turkcha']}',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 12 * scale,
                             fontWeight: FontWeight.w800,
                             color: isDark
                                 ? Colors.amberAccent
@@ -720,7 +1084,7 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: 13.5 * scale,
                             fontWeight: FontWeight.w600,
                             color: isDark
                                 ? Colors.white
@@ -746,13 +1110,21 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.search_off_rounded,
-                          size: 48, color: Colors.grey.shade500),
+                      Icon(
+                        _tanlanganGuruh == '⭐ Sevimlilar'
+                            ? Icons.star_border_rounded
+                            : Icons.search_off_rounded,
+                        size: 48,
+                        color: Colors.grey.shade500,
+                      ),
                       const SizedBox(height: 8),
                       Text(
-                        'Bu soʻz topilmadi',
+                        _tanlanganGuruh == '⭐ Sevimlilar'
+                            ? 'Hali sevimli soʻzlar saqlanmagan.\nSoʻz yonidagi yulduzchani bosing!'
+                            : 'Bu soʻz topilmadi',
+                        textAlign: TextAlign.center,
                         style: TextStyle(
-                            color: Colors.grey.shade600, fontSize: 16),
+                            color: Colors.grey.shade600, fontSize: 15),
                       ),
                       if (qidiruvMatni.trim().contains(' ')) ...[
                         const SizedBox(height: 12),
@@ -763,7 +1135,8 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                             });
                           },
                           icon: const Icon(Icons.translate),
-                          label: const Text('Butun gapni Tarjimonda tarjima qilish'),
+                          label: const Text(
+                              'Butun gapni Tarjimonda tarjima qilish'),
                           style: FilledButton.styleFrom(
                             backgroundColor: const Color(0xFF7C3AED),
                           ),
@@ -781,6 +1154,7 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                     final uz = item['ozbekcha']?.toString() ?? '';
                     final turkum = item['turkum']?.toString() ?? '';
                     final kopManoli = uz.contains('/');
+                    final isFav = _sevimlilar.contains(tr);
                     final toliqMos = normQidiruv.isNotEmpty &&
                         (_normallashtir(tr) == normQidiruv ||
                             _normallashtir(uz) == normQidiruv);
@@ -826,8 +1200,8 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                               Container(width: 5, color: stripeColor),
                               Expanded(
                                 child: ListTile(
-                                  contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 14, vertical: 6),
+                                  contentPadding: const EdgeInsets.fromLTRB(
+                                      14, 6, 6, 6),
                                   title: Row(
                                     children: [
                                       Expanded(
@@ -836,7 +1210,7 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                                           qidiruvMatni,
                                           TextStyle(
                                             fontWeight: FontWeight.w800,
-                                            fontSize: 19,
+                                            fontSize: 19 * scale,
                                             color: trColor,
                                           ),
                                           const Color(0xFFFDE68A),
@@ -846,7 +1220,7 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                                       if (toliqMos)
                                         Container(
                                           margin:
-                                              const EdgeInsets.only(left: 8),
+                                              const EdgeInsets.only(left: 6),
                                           padding: const EdgeInsets.symmetric(
                                               horizontal: 8, vertical: 2),
                                           decoration: BoxDecoration(
@@ -874,7 +1248,7 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                                         uz,
                                         qidiruvMatni,
                                         TextStyle(
-                                          fontSize: 15.5,
+                                          fontSize: 15.5 * scale,
                                           fontWeight: FontWeight.w600,
                                           color: uzColor,
                                         ),
@@ -967,10 +1341,10 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                                     children: [
                                       IconButton(
                                         icon: Icon(
-                                          _sevimlilar.contains(tr)
+                                          isFav
                                               ? Icons.star_rounded
                                               : Icons.star_outline_rounded,
-                                          color: _sevimlilar.contains(tr)
+                                          color: isFav
                                               ? const Color(0xFFF59E0B)
                                               : Colors.grey,
                                         ),
@@ -1015,6 +1389,7 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
     if (!context.mounted) return;
 
     final isDark = widget.tungiRejim;
+    final scale = widget.shriftMasshtabi;
     final turkcha = item['turkcha']?.toString() ?? '';
     final ozbekcha = item['ozbekcha']?.toString() ?? '';
     final manolarRoyxati = ozbekcha
@@ -1040,189 +1415,289 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
 
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (ctx) => Scaffold(
-          backgroundColor: bgScaffold,
-          appBar: AppBar(
-            title: const Text(
-              'Soʻz tahlili',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            backgroundColor:
-                isDark ? const Color(0xFF1E293B) : const Color(0xFF991B1B),
-            foregroundColor: Colors.white,
-            elevation: 0,
-          ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: cardSurface,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(
-                      color: isDark
-                          ? Colors.white.withOpacity(0.1)
-                          : const Color(0xFFE2DBD0),
+        builder: (ctx) => StatefulBuilder(
+          builder: (context, setModalState) {
+            final isFav = _sevimlilar.contains(turkcha);
+            return Scaffold(
+              backgroundColor: bgScaffold,
+              appBar: AppBar(
+                title: const Text(
+                  'Soʻz tahlili',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                backgroundColor: isDark
+                    ? const Color(0xFF1E293B)
+                    : const Color(0xFF991B1B),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                actions: [
+                  IconButton(
+                    onPressed: () async {
+                      await _sevimliAlmashtir(turkcha);
+                      setModalState(() {});
+                    },
+                    icon: Icon(
+                      isFav ? Icons.star_rounded : Icons.star_outline_rounded,
+                      color: isFav ? Colors.amberAccent : Colors.white,
                     ),
+                    tooltip: 'Sevimlilarga saqlash',
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                ],
+              ),
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: cardSurface,
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: isDark
+                              ? Colors.white.withOpacity(0.1)
+                              : const Color(0xFFE2DBD0),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Text(
-                              turkcha,
-                              style: TextStyle(
-                                fontSize: 30,
-                                fontWeight: FontWeight.w900,
-                                color: trColor,
-                              ),
-                            ),
-                          ),
-                          IconButton.filled(
-                            onPressed: () => _ovozliOqish(turkcha),
-                            icon:
-                                const Icon(Icons.volume_up_rounded, size: 26),
-                            style: IconButton.styleFrom(
-                              backgroundColor: const Color(0xFFB71C1C),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.all(12),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        manolarRoyxati.length > 1
-                            ? 'Barcha maʼnolari (${manolarRoyxati.length} xil):'
-                            : 'Oʻzbekcha maʼnosi:',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Colors.grey.shade500,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        ozbekcha,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: uzColor,
-                        ),
-                      ),
-                      if (manolarRoyxati.length > 1) ...[
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: List.generate(manolarRoyxati.length, (i) {
-                            return Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? const Color(0xFF064E3B)
-                                    : const Color(0xFFE0F2F1),
-                                borderRadius: BorderRadius.circular(10),
-                                border:
-                                    Border.all(color: const Color(0xFF00897B)),
-                              ),
-                              child: Text(
-                                '${i + 1}. ${manolarRoyxati[i]}',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: isDark
-                                      ? const Color(0xFFA7F3D0)
-                                      : const Color(0xFF004D40),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  turkcha,
+                                  style: TextStyle(
+                                    fontSize: 30 * scale,
+                                    fontWeight: FontWeight.w900,
+                                    color: trColor,
+                                  ),
                                 ),
                               ),
-                            );
-                          }),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: cardSurface,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: isDark
-                          ? Colors.white.withOpacity(0.1)
-                          : const Color(0xFFE2DBD0),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.account_tree_outlined,
-                              color: isDark
-                                  ? const Color(0xFF60A5FA)
-                                  : const Color(0xFF1D4ED8),
-                              size: 20),
-                          const SizedBox(width: 8),
-                          const Text(
-                            'Grammatik tahlil',
+                              IconButton.filled(
+                                onPressed: () => _ovozliOqish(turkcha),
+                                icon: const Icon(Icons.volume_up_rounded,
+                                    size: 26),
+                                style: IconButton.styleFrom(
+                                  backgroundColor: const Color(0xFFB71C1C),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.all(12),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            manolarRoyxati.length > 1
+                                ? 'Barcha maʼnolari (${manolarRoyxati.length} xil):'
+                                : 'Oʻzbekcha maʼnosi:',
                             style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
+                              fontSize: 13 * scale,
+                              color: Colors.grey.shade500,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
+                          const SizedBox(height: 6),
+                          Text(
+                            ozbekcha,
+                            style: TextStyle(
+                              fontSize: 20 * scale,
+                              fontWeight: FontWeight.bold,
+                              color: uzColor,
+                            ),
+                          ),
+                          if (manolarRoyxati.length > 1) ...[
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children:
+                                  List.generate(manolarRoyxati.length, (i) {
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(0xFF064E3B)
+                                        : const Color(0xFFE0F2F1),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                        color: const Color(0xFF00897B)),
+                                  ),
+                                  child: Text(
+                                    '${i + 1}. ${manolarRoyxati[i]}',
+                                    style: TextStyle(
+                                      fontSize: 14 * scale,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDark
+                                          ? const Color(0xFFA7F3D0)
+                                          : const Color(0xFF004D40),
+                                    ),
+                                  ),
+                                );
+                              }),
+                            ),
+                          ],
                         ],
                       ),
-                      const Divider(height: 22),
-                      _grammatikaQatori('Soʻz turkumi:', turkum, isDark),
-                      if (zamon.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        _grammatikaQatori('Zamon / Shakl:', zamon, isDark),
-                      ],
-                      if (guruh.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        _grammatikaQatori('Mavzu guruhi:', guruh, isDark),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                if (misolTr.isNotEmpty)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: cardSurface,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: isDark
-                            ? Colors.white.withOpacity(0.1)
-                            : const Color(0xFFE2DBD0),
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: cardSurface,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: isDark
+                              ? Colors.white.withOpacity(0.1)
+                              : const Color(0xFFE2DBD0),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.account_tree_outlined,
+                                  color: isDark
+                                      ? const Color(0xFF60A5FA)
+                                      : const Color(0xFF1D4ED8),
+                                  size: 20),
+                              const SizedBox(width: 8),
+                              const Text(
+                                'Grammatik tahlil',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const Divider(height: 22),
+                          _grammatikaQatori('Soʻz turkumi:', turkum, isDark),
+                          if (zamon.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            _grammatikaQatori('Zamon / Shakl:', zamon, isDark),
+                          ],
+                          if (guruh.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            _grammatikaQatori('Mavzu guruhi:', guruh, isDark),
+                          ],
+                        ],
                       ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    const SizedBox(height: 14),
+                    if (misolTr.isNotEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: cardSurface,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: isDark
+                                ? Colors.white.withOpacity(0.1)
+                                : const Color(0xFFE2DBD0),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Row(
+                                  children: [
+                                    Icon(Icons.format_quote_rounded,
+                                        color: Color(0xFFD97706), size: 22),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      'Gap tarkibida qoʻllanilishi',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                IconButton.filledTonal(
+                                  onPressed: () => _ovozliOqish(misolTr),
+                                  icon: const Icon(Icons.volume_up_rounded,
+                                      size: 20, color: Color(0xFFB71C1C)),
+                                  tooltip: 'Gapni tinglash',
+                                ),
+                              ],
+                            ),
+                            const Divider(height: 20),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(0xFF0F172A)
+                                    : const Color(0xFFF8F5EE),
+                                borderRadius: BorderRadius.circular(14),
+                                border: const Border(
+                                  left: BorderSide(
+                                      color: Color(0xFFD97706), width: 4),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    misolTr,
+                                    style: TextStyle(
+                                      fontSize: 17 * scale,
+                                      fontWeight: FontWeight.w700,
+                                      color: trColor,
+                                    ),
+                                  ),
+                                  if (misolUz.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      misolUz,
+                                      style: TextStyle(
+                                        fontSize: 15 * scale,
+                                        color: uzColor,
+                                        fontStyle: FontStyle.italic,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (tuslanishlar.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: cardSurface,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: isDark
+                                ? Colors.white.withOpacity(0.1)
+                                : const Color(0xFFE2DBD0),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Row(
                               children: [
-                                Icon(Icons.format_quote_rounded,
-                                    color: Color(0xFFD97706), size: 22),
-                                SizedBox(width: 6),
+                                Icon(Icons.table_chart_outlined,
+                                    color: Color(0xFF7C3AED), size: 20),
+                                SizedBox(width: 8),
                                 Text(
-                                  'Gap tarkibida qoʻllanilishi',
+                                  'Feʼlning zamonlarda tuslanishi',
                                   style: TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
@@ -1230,186 +1705,109 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
                                 ),
                               ],
                             ),
-                            IconButton.filledTonal(
-                              onPressed: () => _ovozliOqish(misolTr),
-                              icon: const Icon(Icons.volume_up_rounded,
-                                  size: 20, color: Color(0xFFB71C1C)),
-                              tooltip: 'Gapni tinglash',
-                            ),
-                          ],
-                        ),
-                        const Divider(height: 20),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? const Color(0xFF0F172A)
-                                : const Color(0xFFF8F5EE),
-                            borderRadius: BorderRadius.circular(14),
-                            border: const Border(
-                              left: BorderSide(
-                                  color: Color(0xFFD97706), width: 4),
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                misolTr,
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                  color: trColor,
-                                ),
-                              ),
-                              if (misolUz.isNotEmpty) ...[
-                                const SizedBox(height: 6),
-                                Text(
-                                  misolUz,
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    color: uzColor,
-                                    fontStyle: FontStyle.italic,
-                                    fontWeight: FontWeight.w500,
+                            const Divider(height: 20),
+                            ...tuslanishlar.map((t) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? const Color(0xFF0F172A)
+                                          : const Color(0xFFF5F3FF),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          t['zamon'] ?? '',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 13,
+                                            color: isDark
+                                                ? const Color(0xFFC4B5FD)
+                                                : const Color(0xFF5B21B6),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          t['shakllar'] ?? '',
+                                          style: const TextStyle(
+                                            fontSize: 14,
+                                            height: 1.45,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (tuslanishlar.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: cardSurface,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: isDark
-                            ? Colors.white.withOpacity(0.1)
-                            : const Color(0xFFE2DBD0),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.table_chart_outlined,
-                                color: Color(0xFF7C3AED), size: 20),
-                            SizedBox(width: 8),
-                            Text(
-                              'Feʼlning zamonlarda tuslanishi',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
+                                )),
                           ],
-                        ),
-                        const Divider(height: 20),
-                        ...tuslanishlar.map((t) => Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF0F172A)
-                                      : const Color(0xFFF5F3FF),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      t['zamon'] ?? '',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13,
-                                        color: isDark
-                                            ? const Color(0xFFC4B5FD)
-                                            : const Color(0xFF5B21B6),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      t['shakllar'] ?? '',
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        height: 1.45,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            )),
-                      ],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 22),
-                if (oxshashSozlar.isNotEmpty) ...[
-                  const Row(
-                    children: [
-                      Icon(Icons.auto_awesome,
-                          color: Color(0xFFD97706), size: 20),
-                      SizedBox(width: 8),
-                      Text(
-                        'Shunga oʻxshash soʻzlar',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
                         ),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 10),
-                  ...oxshashSozlar.map((oxshash) {
-                    return Card(
-                      elevation: 0,
-                      color: cardSurface,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(
-                          color: isDark
-                              ? Colors.white.withOpacity(0.1)
-                              : const Color(0xFFE2DBD0),
-                        ),
-                      ),
-                      child: ListTile(
-                        title: Text(
-                          oxshash['turkcha'] ?? '',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                            color: trColor,
+                    const SizedBox(height: 22),
+                    if (oxshashSozlar.isNotEmpty) ...[
+                      const Row(
+                        children: [
+                          Icon(Icons.auto_awesome,
+                              color: Color(0xFFD97706), size: 20),
+                          SizedBox(width: 8),
+                          Text(
+                            'Shunga oʻxshash soʻzlar',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
-                        ),
-                        subtitle: Text(
-                          '${oxshash['ozbekcha'] ?? ''}  •  ${oxshash['turkum'] ?? ''}',
-                          style: TextStyle(fontSize: 14, color: uzColor),
-                        ),
-                        trailing: const Icon(Icons.arrow_forward_ios_rounded,
-                            size: 16, color: Colors.grey),
-                        onTap: () {
-                          Navigator.of(ctx).pop();
-                          _sozTafsilotlariSahifasi(context, oxshash);
-                        },
+                        ],
                       ),
-                    );
-                  }),
-                ],
-                const SizedBox(height: 20),
-              ],
-            ),
-          ),
+                      const SizedBox(height: 10),
+                      ...oxshashSozlar.map((oxshash) {
+                        return Card(
+                          elevation: 0,
+                          color: cardSurface,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: BorderSide(
+                              color: isDark
+                                  ? Colors.white.withOpacity(0.1)
+                                  : const Color(0xFFE2DBD0),
+                            ),
+                          ),
+                          child: ListTile(
+                            title: Text(
+                              oxshash['turkcha'] ?? '',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: trColor,
+                              ),
+                            ),
+                            subtitle: Text(
+                              '${oxshash['ozbekcha'] ?? ''}  •  ${oxshash['turkum'] ?? ''}',
+                              style: TextStyle(fontSize: 14, color: uzColor),
+                            ),
+                            trailing: const Icon(
+                                Icons.arrow_forward_ios_rounded,
+                                size: 16,
+                                color: Colors.grey),
+                            onTap: () {
+                              Navigator.of(ctx).pop();
+                              _sozTafsilotlariSahifasi(context, oxshash);
+                            },
+                          ),
+                        );
+                      }),
+                    ],
+                    const SizedBox(height: 20),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -1454,19 +1852,27 @@ class _AsosiyEkranState extends State<AsosiyEkran> {
 }
 
 // ============================================================================
-// ONLAYN VA OFLAYN TARJIMON (Mikrofon Ovoz Yozish + Rasm OCR + Google Tarjimon)
+// ONLAYN VA OFLAYN TARJIMON (Mikrofon + Rasm OCR + Clipboard Avto)
 // ============================================================================
 class OnlaynTarjimonBolimi extends StatefulWidget {
   final Database? db;
   final bool tungiRejim;
+  final double shriftMasshtabi;
+  final String? boshlangichBufer;
+  final VoidCallback onBuferIshlatildi;
   final VoidCallback onRejimAlmashtir;
+  final VoidCallback onSozlamalarOch;
   final Future<void> Function(String matn, {String til}) onOvozliOqish;
 
   const OnlaynTarjimonBolimi({
     super.key,
     required this.db,
     required this.tungiRejim,
+    required this.shriftMasshtabi,
+    required this.boshlangichBufer,
+    required this.onBuferIshlatildi,
     required this.onRejimAlmashtir,
+    required this.onSozlamalarOch,
     required this.onOvozliOqish,
   });
 
@@ -1488,6 +1894,19 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
   final List<Map<String, String>> _tarix = [];
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.boshlangichBufer != null &&
+        widget.boshlangichBufer!.trim().isNotEmpty) {
+      _matnController.text = widget.boshlangichBufer!.trim();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        widget.onBuferIshlatildi();
+        _tarjimaQilish();
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _speech.stop();
     _matnController.dispose();
@@ -1497,9 +1916,7 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
   Future<void> _ovozliYozishniBoshlash() async {
     if (_ovozYozilmoqda) {
       await _speech.stop();
-      setState(() {
-        _ovozYozilmoqda = false;
-      });
+      setState(() => _ovozYozilmoqda = false);
       if (_matnController.text.trim().isNotEmpty) {
         await _tarjimaQilish();
       }
@@ -1510,9 +1927,7 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
       onStatus: (status) {
         if (status == 'done' || status == 'notListening') {
           if (mounted) {
-            setState(() {
-              _ovozYozilmoqda = false;
-            });
+            setState(() => _ovozYozilmoqda = false);
             if (_matnController.text.trim().isNotEmpty) {
               _tarjimaQilish();
             }
@@ -1520,11 +1935,7 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
         }
       },
       onError: (_) {
-        if (mounted) {
-          setState(() {
-            _ovozYozilmoqda = false;
-          });
-        }
+        if (mounted) setState(() => _ovozYozilmoqda = false);
       },
     );
 
@@ -1538,10 +1949,7 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
       return;
     }
 
-    setState(() {
-      _ovozYozilmoqda = true;
-    });
-
+    setState(() => _ovozYozilmoqda = true);
     final localeId = _turkchadanOzbekchaga ? 'tr_TR' : 'uz_UZ';
     await _speech.listen(
       localeId: localeId,
@@ -1556,15 +1964,11 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
 
   Future<void> _rasmdanMatnOqish(ImageSource manba) async {
     try {
-      final XFile? rasm = await _picker.pickImage(
-        source: manba,
-        imageQuality: 85,
-      );
+      final XFile? rasm =
+          await _picker.pickImage(source: manba, imageQuality: 85);
       if (rasm == null) return;
 
-      setState(() {
-        _rasmOqilmoqda = true;
-      });
+      setState(() => _rasmOqilmoqda = true);
 
       final inputImage = InputImage.fromFilePath(rasm.path);
       final textRecognizer =
@@ -1574,9 +1978,7 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
       await textRecognizer.close();
 
       final aniqlanganMatn = recognizedText.text.trim();
-      setState(() {
-        _rasmOqilmoqda = false;
-      });
+      setState(() => _rasmOqilmoqda = false);
 
       if (aniqlanganMatn.isEmpty) {
         if (mounted) {
@@ -1588,14 +1990,10 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
         return;
       }
 
-      setState(() {
-        _matnController.text = aniqlanganMatn;
-      });
+      setState(() => _matnController.text = aniqlanganMatn);
       await _tarjimaQilish();
     } catch (e) {
-      setState(() {
-        _rasmOqilmoqda = false;
-      });
+      setState(() => _rasmOqilmoqda = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Rasmni oʻqishda xatolik: $e')),
@@ -1656,9 +2054,7 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
     final kirishMatni = _matnController.text.trim();
     if (kirishMatni.isEmpty) return;
 
-    setState(() {
-      _tarjimaQilinmoqda = true;
-    });
+    setState(() => _tarjimaQilinmoqda = true);
 
     final sl = _turkchadanOzbekchaga ? 'tr' : 'uz';
     final tl = _turkchadanOzbekchaga ? 'uz' : 'tr';
@@ -1784,9 +2180,7 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
   Future<void> _buferdanQoyish() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     if (data?.text != null && data!.text!.trim().isNotEmpty) {
-      setState(() {
-        _matnController.text = data.text!.trim();
-      });
+      setState(() => _matnController.text = data.text!.trim());
       await _tarjimaQilish();
     }
   }
@@ -1794,6 +2188,7 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
   @override
   Widget build(BuildContext context) {
     final isDark = widget.tungiRejim;
+    final scale = widget.shriftMasshtabi;
     final bgCardTop =
         isDark ? const Color(0xFF161E31) : const Color(0xFFFFFDF9);
     final bgCardBottom =
@@ -1814,7 +2209,7 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
             child: Container(
               height: 54,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
               decoration: BoxDecoration(
                 color: pillBg,
                 borderRadius: BorderRadius.circular(28),
@@ -1935,14 +2330,9 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
                     ),
                   ),
                   IconButton(
-                    onPressed: widget.onRejimAlmashtir,
-                    icon: Icon(
-                      isDark
-                          ? Icons.light_mode_rounded
-                          : Icons.dark_mode_rounded,
-                      size: 20,
-                    ),
-                    tooltip: 'Fon rangini almashtirish',
+                    onPressed: widget.onSozlamalarOch,
+                    icon: const Icon(Icons.tune_rounded, size: 20),
+                    tooltip: 'Sozlamalar (Shrift va Ovoz tezligi)',
                   ),
                 ],
               ),
@@ -2019,7 +2409,7 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
                       expands: true,
                       textAlignVertical: TextAlignVertical.top,
                       style: TextStyle(
-                        fontSize: 19,
+                        fontSize: 19 * scale,
                         height: 1.4,
                         fontWeight: FontWeight.w500,
                         color:
@@ -2030,7 +2420,7 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
                             ? 'Matn yozing, gapiring yoki rasm yuklang...'
                             : 'Oʻzbekcha yozing, gapiring yoki rasm yuklang...',
                         hintStyle: TextStyle(
-                          fontSize: 18,
+                          fontSize: 18 * scale,
                           color: Colors.grey.shade500,
                         ),
                         border: InputBorder.none,
@@ -2188,7 +2578,7 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
                                       ? 'Tarjima natijasi shu yerda koʻrinadi...'
                                       : _tarjimaNatija,
                                   style: TextStyle(
-                                    fontSize: 19,
+                                    fontSize: 19 * scale,
                                     height: 1.45,
                                     fontWeight: _tarjimaNatija.isEmpty
                                         ? FontWeight.normal
@@ -2269,6 +2659,410 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
                 ? Colors.white
                 : (isDark ? Colors.grey.shade200 : const Color(0xFF334155)),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// DIALOG — 2 KISHILIK JONLI SUHBAT REJIMI (Videodagi 0:02 funksiyasi)
+// ============================================================================
+class DialogSuhbatBolimi extends StatefulWidget {
+  final bool tungiRejim;
+  final double shriftMasshtabi;
+  final bool avtoOvoz;
+  final VoidCallback onSozlamalarOch;
+  final Future<void> Function(String matn, {String til}) onOvozliOqish;
+
+  const DialogSuhbatBolimi({
+    super.key,
+    required this.tungiRejim,
+    required this.shriftMasshtabi,
+    required this.avtoOvoz,
+    required this.onSozlamalarOch,
+    required this.onOvozliOqish,
+  });
+
+  @override
+  State<DialogSuhbatBolimi> createState() => _DialogSuhbatBolimiState();
+}
+
+class _DialogSuhbatBolimiState extends State<DialogSuhbatBolimi> {
+  final stt.SpeechToText _speech = stt.SpeechToText();
+  final List<Map<String, dynamic>> _xabarlar = [];
+  String? _faolTil; // 'tr' yoki 'uz'
+  String _joriyNutq = '';
+  bool _tarjimaQilinmoqda = false;
+
+  @override
+  void dispose() {
+    _speech.stop();
+    super.dispose();
+  }
+
+  Future<String> _googleTarjima(String matn, String sl, String tl) async {
+    const headers = {
+      'User-Agent':
+          'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36',
+    };
+    try {
+      final uri = Uri.parse(
+        'https://translate.googleapis.com/translate_a/single?client=gtx&sl=$sl&tl=$tl&dt=t&q=${Uri.encodeComponent(matn)}',
+      );
+      final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 8));
+      if (resp.statusCode == 200) {
+        final decoded = jsonDecode(resp.body);
+        final buf = StringBuffer();
+        if (decoded is List && decoded.isNotEmpty && decoded[0] is List) {
+          for (var part in decoded[0]) {
+            if (part is List && part.isNotEmpty && part[0] != null) {
+              buf.write(part[0].toString());
+            }
+          }
+        }
+        if (buf.toString().trim().isNotEmpty) {
+          return buf.toString().trim();
+        }
+      }
+    } catch (_) {}
+    return matn;
+  }
+
+  Future<void> _suhbatTinglash(String tilKodi) async {
+    if (_faolTil != null) {
+      final tanlangan = _faolTil!;
+      await _speech.stop();
+      setState(() => _faolTil = null);
+      if (_joriyNutq.trim().isNotEmpty) {
+        await _xabarniYuborish(_joriyNutq.trim(), tanlangan);
+      }
+      return;
+    }
+
+    bool ok = await _speech.initialize(
+      onStatus: (status) async {
+        if ((status == 'done' || status == 'notListening') &&
+            _faolTil != null) {
+          final tanlangan = _faolTil!;
+          if (mounted) setState(() => _faolTil = null);
+          if (_joriyNutq.trim().isNotEmpty) {
+            await _xabarniYuborish(_joriyNutq.trim(), tanlangan);
+          }
+        }
+      },
+      onError: (_) {
+        if (mounted) setState(() => _faolTil = null);
+      },
+    );
+
+    if (!ok) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Mikrofon ruxsati berilmadi')),
+        );
+      }
+      return;
+    }
+
+    setState(() {
+      _faolTil = tilKodi;
+      _joriyNutq = '';
+    });
+
+    await _speech.listen(
+      localeId: tilKodi == 'tr' ? 'tr_TR' : 'uz_UZ',
+      onResult: (res) {
+        setState(() {
+          _joriyNutq = res.recognizedWords;
+        });
+      },
+    );
+  }
+
+  Future<void> _xabarniYuborish(String matn, String manbaTil) async {
+    setState(() {
+      _tarjimaQilinmoqda = true;
+      _joriyNutq = '';
+    });
+
+    final sl = manbaTil;
+    final tl = manbaTil == 'tr' ? 'uz' : 'tr';
+    final tarjima = await _googleTarjima(matn, sl, tl);
+
+    if (!mounted) return;
+    setState(() {
+      _tarjimaQilinmoqda = false;
+      _xabarlar.add({
+        'manbaTil': manbaTil,
+        'aslMatn': matn,
+        'tarjima': tarjima,
+      });
+    });
+
+    if (widget.avtoOvoz && tarjima.isNotEmpty) {
+      await widget.onOvozliOqish(
+        tarjima,
+        til: tl == 'tr' ? 'tr-TR' : 'uz-UZ',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = widget.tungiRejim;
+    final scale = widget.shriftMasshtabi;
+
+    return SafeArea(
+      bottom: false,
+      child: Column(
+        children: [
+          // Sarlavha
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 12, 6),
+            child: Row(
+              children: [
+                const Icon(Icons.record_voice_over_rounded,
+                    color: Color(0xFF0284C7), size: 22),
+                const SizedBox(width: 8),
+                const Text(
+                  'Jonli Suhbat (Dialog)',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const Spacer(),
+                if (_xabarlar.isNotEmpty)
+                  IconButton(
+                    onPressed: () => setState(() => _xabarlar.clear()),
+                    icon: const Icon(Icons.delete_sweep_rounded),
+                    tooltip: 'Suhbatni tozalash',
+                  ),
+                IconButton(
+                  onPressed: widget.onSozlamalarOch,
+                  icon: const Icon(Icons.tune_rounded),
+                  tooltip: 'Sozlamalar',
+                ),
+              ],
+            ),
+          ),
+
+          // Suhbat xabarlari ro'yxati
+          Expanded(
+            child: _xabarlar.isEmpty && _faolTil == null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.forum_outlined,
+                              size: 56, color: Colors.grey.shade500),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Ikki kishilik jonli suhbat',
+                            style: TextStyle(
+                                fontSize: 18, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Pastdagi Turkish yoki Uzbek mikrofonini bosib gapiring — ilova darhol tarjima qilib ovoz chiqarib oʻqiydi.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.grey.shade500),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(14),
+                    itemCount: _xabarlar.length +
+                        (_faolTil != null || _tarjimaQilinmoqda ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (index == _xabarlar.length) {
+                        return Container(
+                          padding: const EdgeInsets.all(14),
+                          margin: const EdgeInsets.only(bottom: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0284C7).withOpacity(0.15),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Row(
+                            children: [
+                              const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _tarjimaQilinmoqda
+                                      ? 'Tarjima qilinmoqda...'
+                                      : (_joriyNutq.isEmpty
+                                          ? 'Tinglanmoqda...'
+                                          : _joriyNutq),
+                                  style: const TextStyle(
+                                      fontStyle: FontStyle.italic),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+
+                      final msg = _xabarlar[index];
+                      final isTurkish = msg['manbaTil'] == 'tr';
+
+                      return Align(
+                        alignment: isTurkish
+                            ? Alignment.centerLeft
+                            : Alignment.centerRight,
+                        child: Container(
+                          constraints: BoxConstraints(
+                            maxWidth: MediaQuery.of(context).size.width * 0.82,
+                          ),
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: isTurkish
+                                ? (isDark
+                                    ? const Color(0xFF7F1D1D)
+                                    : const Color(0xFFFEE2E2))
+                                : (isDark
+                                    ? const Color(0xFF064E3B)
+                                    : const Color(0xFFD1FAE5)),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    isTurkish ? '🇹🇷 Turkish' : '🇺🇿 Uzbek',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: isTurkish
+                                          ? const Color(0xFFFCA5A5)
+                                          : const Color(0xFF6EE7B7),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  InkWell(
+                                    onTap: () => widget.onOvozliOqish(
+                                      msg['tarjima'],
+                                      til: isTurkish ? 'uz-UZ' : 'tr-TR',
+                                    ),
+                                    child: const Icon(Icons.volume_up_rounded,
+                                        size: 18),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                msg['aslMatn'],
+                                style: TextStyle(
+                                  fontSize: 14 * scale,
+                                  color: isDark
+                                      ? Colors.white70
+                                      : Colors.black54,
+                                ),
+                              ),
+                              const Divider(height: 12),
+                              Text(
+                                msg['tarjima'],
+                                style: TextStyle(
+                                  fontSize: 17 * scale,
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark ? Colors.white : Colors.black87,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+
+          // Pastki ikkita mikrofon paneli (Turkish & Uzbek — videodagi 0:02 ko'rinishida)
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+            decoration: BoxDecoration(
+              color:
+                  isDark ? const Color(0xFF1E293B) : const Color(0xFFE6DFD3),
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(26)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _dialogMikrofonTugma(
+                    sarlavha: 'Turkish',
+                    faol: _faolTil == 'tr',
+                    rang: const Color(0xFFDC2626),
+                    onTap: () => _suhbatTinglash('tr'),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: _dialogMikrofonTugma(
+                    sarlavha: 'Uzbek',
+                    faol: _faolTil == 'uz',
+                    rang: const Color(0xFF00897B),
+                    onTap: () => _suhbatTinglash('uz'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dialogMikrofonTugma({
+    required String sarlavha,
+    required bool faol,
+    required Color rang,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: BoxDecoration(
+          color: faol ? const Color(0xFFEF4444) : rang,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: rang.withOpacity(0.35),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              faol ? Icons.stop_rounded : Icons.mic_rounded,
+              color: Colors.white,
+              size: 28,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              faol ? 'Toʻxtatish' : sarlavha,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -2400,7 +3194,6 @@ class _FlashcardsBolimiState extends State<FlashcardsBolimi> {
             ),
           ),
         ),
-
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
           child: Row(
@@ -2447,7 +3240,6 @@ class _FlashcardsBolimiState extends State<FlashcardsBolimi> {
             ],
           ),
         ),
-
         if (widget.sozlar.isEmpty)
           const Expanded(
             child: Center(child: Text('Kartochkalar uchun soʻzlar yoʻq')),
