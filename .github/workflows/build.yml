@@ -152,7 +152,8 @@ jobs:
           EOF
 
       - name: Release APK yig'ish
-        run: flutter build apk --release
+        run: find android/app -name "build.gradle*" -exec sed -i 's/minifyEnabled true/minifyEnabled false/g; s/shrinkResources true/shrinkResources false/g' {} +
+          flutter build apk --release
 
       - name: APK faylini rasmiy imzolash va tekshirish (zipalign + apksigner)
         run: |
