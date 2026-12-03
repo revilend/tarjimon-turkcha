@@ -151,9 +151,18 @@ jobs:
           storeFile=${{ github.workspace }}/signing/release.jks
           EOF
 
-      - name: R8 minifikatsiyani ochirish (ML Kit crash oldini olish uchun)
+      - name: R8 minifikatsiyani butunlay o'chirish (ML Kit crash oldini olish uchun)
         run: |
-          find android/app -name "build.gradle*" -exec sed -i 's/minifyEnabled true/minifyEnabled false/g; s/shrinkResources true/shrinkResources false/g' {} +
+          BUILD_GRADLE=$(find android/app -name "build.gradle" | head -n 1)
+          if [ -n "$BUILD_GRADLE" ]; then
+            sed -i 's/minifyEnabled true/minifyEnabled false/g' "$BUILD_GRADLE"
+            sed -i 's/shrinkResources true/shrinkResources false/g' "$BUILD_GRADLE"
+          fi
+          BUILD_GRADLE_KTS=$(find android/app -name "build.gradle.kts" | head -n 1)
+          if [ -n "$BUILD_GRADLE_KTS" ]; then
+            sed -i 's/isMinifyEnabled = true/isMinifyEnabled = false/g' "$BUILD_GRADLE_KTS"
+            sed -i 's/isShrinkResources = true/isShrinkResources = false/g' "$BUILD_GRADLE_KTS"
+          fi
 
       - name: Release APK yig'ish
         run: flutter build apk --release
@@ -188,7 +197,7 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: Sözlük v1.0.${{ github.run_number }}
           body: |
+            - R8 minifikatsiya xatosi to'liq tuzatildi
             - Boshqa ilovalar ustida suzuvchi jonli tarjimon (Floating Overlay)
-            - Matnni belgilaganda chiqadigan «Sözlük» tezkor tarjima tugmasi (ACTION_PROCESS_TEXT)
-            - 2 kishilik jonli Dialog suhbat, Ovozli & Rasmli (OCR) tarjima va 20 000+ lug'at
+            - Matnni belgilaganda chiqadigan «Sözlük» tezkor tarjima tugmasi
           files: build/app/outputs/flutter-apk/Sozluk.apk
