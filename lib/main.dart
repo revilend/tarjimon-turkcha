@@ -1350,25 +1350,69 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
 
     final sl = _turkchadanOzbekchaga ? 'tr' : 'uz';
     final tl = _turkchadanOzbekchaga ? 'uz' : 'tr';
+    const headers = {
+      'User-Agent':
+          'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+      'Accept': 'application/json, text/plain, */*',
+    };
 
-    try {
-      final uri = Uri.parse(
-        'https://translate.googleapis.com/translate_a/single?client=gtx&sl=$sl&tl=$tl&dt=t&q=${Uri.encodeComponent(kirishMatni)}',
-      );
-      final response = await http.get(uri).timeout(const Duration(seconds: 8));
+    // 1-urinish: Google Translate asosiy API
+    final googleUrls = [
+      'https://translate.googleapis.com/translate_a/single?client=gtx&sl=$sl&tl=$tl&dt=t&q=${Uri.encodeComponent(kirishMatni)}',
+      'https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=$sl&tl=$tl&q=${Uri.encodeComponent(kirishMatni)}',
+    ];
 
-      if (response.statusCode == 200) {
-        final decoded = jsonDecode(response.body);
-        final buffer = StringBuffer();
-        if (decoded is List && decoded.isNotEmpty && decoded[0] is List) {
-          for (var part in decoded[0]) {
-            if (part is List && part.isNotEmpty && part[0] != null) {
-              buffer.write(part[0].toString());
+    for (final urlStr in googleUrls) {
+      try {
+        final response = await http
+            .get(Uri.parse(urlStr), headers: headers)
+            .timeout(const Duration(seconds: 8));
+
+        if (response.statusCode == 200) {
+          final decoded = jsonDecode(response.body);
+          final buffer = StringBuffer();
+          if (decoded is List && decoded.isNotEmpty) {
+            if (decoded[0] is List) {
+              for (var part in decoded[0]) {
+                if (part is List && part.isNotEmpty && part[0] != null) {
+                  buffer.write(part[0].toString());
+                }
+              }
+            } else if (decoded[0] is String) {
+              buffer.write(decoded[0].toString());
             }
           }
+          final natija = buffer.toString().trim();
+          if (natija.isNotEmpty) {
+            setState(() {
+              _tarjimaNatija = natija;
+              _onlaynManbadan = true;
+              _tarjimaQilinmoqda = false;
+              _tarix.insert(0, {
+                'manba': kirishMatni,
+                'natija': natija,
+                'yonalish': _turkchadanOzbekchaga ? 'TR → UZ' : 'UZ → TR',
+              });
+              if (_tarix.length > 10) _tarix.removeLast();
+            });
+            return;
+          }
         }
-        final natija = buffer.toString().trim();
-        if (natija.isNotEmpty) {
+      } catch (_) {}
+    }
+
+    // 2-urinish: MyMemory zaxira tarjima API
+    try {
+      final mmUri = Uri.parse(
+        'https://api.mymemory.translated.net/get?q=${Uri.encodeComponent(kirishMatni)}&langpair=$sl|$tl',
+      );
+      final mmResp =
+          await http.get(mmUri, headers: headers).timeout(const Duration(seconds: 8));
+      if (mmResp.statusCode == 200) {
+        final mmData = jsonDecode(mmResp.body);
+        final natija =
+            mmData['responseData']?['translatedText']?.toString().trim() ?? '';
+        if (natija.isNotEmpty && !natija.toUpperCase().contains('INVALID')) {
           setState(() {
             _tarjimaNatija = natija;
             _onlaynManbadan = true;
@@ -1383,11 +1427,9 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
           return;
         }
       }
-    } catch (_) {
-      // Internet bo'lmasa oflayn SQLite lug'at bazasidan so'zma-so'z tarjima qiladi
-    }
+    } catch (_) {}
 
-    // Oflayn zaxira tarjima (20,013 so'zli mahalliy SQLite bazadan)
+    // 3-urinish: Internet bo'lmasa oflayn SQLite lug'at bazasidan tarjima qiladi
     final oflaynNatija = await _oflaynSozmaSozTarjima(kirishMatni);
     setState(() {
       _tarjimaNatija = oflaynNatija;
@@ -1416,8 +1458,8 @@ class _OnlaynTarjimonBolimiState extends State<OnlaynTarjimonBolimi> {
       final targetCol = _turkchadanOzbekchaga ? 'ozbekcha' : 'turkcha';
 
       final res = await widget.db!.rawQuery(
-        'SELECT $targetCol FROM sozlar WHERE $col = ? OR $col LIKE ? LIMIT 1',
-        [toza, '$toza%'],
+        'SELECT $targetCol FROM sozlar WHERE $col = ? OR $col LIKE ? OR $col LIKE ? ORDER BY CASE WHEN $col = ? THEN 0 WHEN $col LIKE ? THEN 1 ELSE 2 END LIMIT 1',
+        [toza, '$toza%', '%$toza%', toza, '$toza%'],
       );
       if (res.isNotEmpty) {
         final val = res.first[targetCol]?.toString() ?? s;
