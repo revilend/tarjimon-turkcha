@@ -165,8 +165,8 @@ jobs:
           fi
 
       - name: Release APK yig'ish
-        run: flutter build apk  --release --no-shrink
-        
+        run: flutter build apk --release --no-shrink
+
       - name: APK faylini rasmiy imzolash va tekshirish (zipalign + apksigner)
         run: |
           BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
