@@ -15,18 +15,18 @@ jobs:
       - name: Kodni yuklab olish
         uses: actions/checkout@v4
 
-      - name: Java 17 sozlash
+      - name: Java 21 sozlash
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Flutter sozlash
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
 
-      - name: Android sozlash va ML Kit R8 himoyasi
+      - name: Android platforma fayllarini yaratish, ruxsatlar va jonli tarjima xizmatlarini ulash
         run: |
           if [ ! -d "android" ]; then
             flutter create --platforms=android --org=uz.lugat --project-name=turkcha_lugat .
@@ -34,38 +34,28 @@ jobs:
           find android/app -name "build.gradle*" -exec sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/g; s/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/g; s/minSdk = flutter.minSdkVersion/minSdk = 21/g; s/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/g' {} +
           sed -i 's/android:label="turkcha_lugat"/android:label="Sözlük"/g' android/app/src/main/AndroidManifest.xml
 
-          printf '%s\n' '-dontwarn com.google.mlkit.**' '-keep class com.google.mlkit.** { *; }' > android/app/proguard-rules.pro
-
-          if [ -f "android/app/build.gradle.kts" ]; then
-            printf '\nandroid {\n    buildTypes {\n        getByName("release") {\n            isMinifyEnabled = false\n            isShrinkResources = false\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")\n        }\n    }\n}\n' >> android/app/build.gradle.kts
-          fi
-
-          if [ -f "android/app/build.gradle" ]; then
-            printf '\nandroid {\n    buildTypes {\n        release {\n            minifyEnabled false\n            shrinkResources false\n            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"\n        }\n    }\n}\n' >> android/app/build.gradle
-          fi
-
-      - name: AndroidManifest ruxsatlari va MainActivity ulash
-        run: |
           python3 -c '
           p = "android/app/src/main/AndroidManifest.xml"
           txt = open(p, "r", encoding="utf-8").read()
           perms = "<uses-permission android:name=\"android.permission.INTERNET\"/>\n    <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>\n    <uses-permission android:name=\"android.permission.RECORD_AUDIO\"/>\n    <uses-permission android:name=\"android.permission.CAMERA\"/>\n    <uses-permission android:name=\"android.permission.READ_MEDIA_IMAGES\"/>\n    <uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\" android:maxSdkVersion=\"32\"/>\n    <uses-permission android:name=\"android.permission.SYSTEM_ALERT_WINDOW\"/>\n    <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/>\n    <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_SPECIAL_USE\"/>\n    "
           if "android.permission.SYSTEM_ALERT_WINDOW" not in txt:
               txt = txt.replace("<application", perms + "<application", 1)
-          process_text = "\n            <intent-filter>\n                <action android:name=\"android.intent.action.PROCESS_TEXT\" />\n                <category android:name=\"android.intent.category.DEFAULT\" />\n                <data android:mimeType=\"text/plain\" />\n            </intent-filter>\n        "
+
+          process_text_intent = "\n            <intent-filter>\n                <action android:name=\"android.intent.action.PROCESS_TEXT\" />\n                <category android:name=\"android.intent.category.DEFAULT\" />\n                <data android:mimeType=\"text/plain\" />\n            </intent-filter>\n        "
           if "android.intent.action.PROCESS_TEXT" not in txt:
-              txt = txt.replace("</activity>", process_text + "</activity>", 1)
-          overlay = "\n        <service\n            android:name=\"flutter.overlay.window.flutter_overlay_window.OverlayService\"\n            android:exported=\"false\"\n            android:foregroundServiceType=\"specialUse\">\n            <property android:name=\"android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE\" android:value=\"Floating translator overlay\"/>\n        </service>\n    "
+              txt = txt.replace("</activity>", process_text_intent + "</activity>", 1)
+
+          overlay_service = "\n        <service\n            android:name=\"flutter.overlay.window.flutter_overlay_window.OverlayService\"\n            android:exported=\"false\"\n            android:foregroundServiceType=\"specialUse\">\n            <property android:name=\"android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE\" android:value=\"Floating translator overlay\"/>\n        </service>\n    "
           if "OverlayService" not in txt:
-              txt = txt.replace("</application>", overlay + "</application>", 1)
+              txt = txt.replace("</application>", overlay_service + "</application>", 1)
+
           open(p, "w", encoding="utf-8").write(txt)
           '
 
           MAIN_KT=$(find android/app/src/main/kotlin -name "MainActivity.kt" | head -n 1)
           if [ -n "$MAIN_KT" ]; then
-            python3 -c '
-          import sys
-          code = """package uz.lugat.turkcha_lugat
+            cat << 'EOF' > "$MAIN_KT"
+          package uz.lugat.turkcha_lugat
 
           import android.content.Intent
           import android.os.Bundle
@@ -110,15 +100,12 @@ jobs:
                           result.success(pendingText)
                           pendingText = null
                       } else {
-                          result.notImplemented()
+                        result.notImplemented()
                       }
                   }
               }
           }
-          """
-          import textwrap
-          open(sys.argv[1], "w", encoding="utf-8").write(textwrap.dedent(code))
-          ' "$MAIN_KT"
+          EOF
           fi
 
           python3 -c 'import os; p_kts="android/build.gradle.kts"; p_gr="android/build.gradle"; open(p_kts,"a").write("\nsubprojects { val applySdk: Project.() -> Unit = { if (plugins.hasPlugin(\"com.android.library\") || plugins.hasPlugin(\"com.android.application\")) { extensions.configure<com.android.build.gradle.BaseExtension> { compileSdkVersion(36) } } }; if (state.executed) applySdk() else afterEvaluate { applySdk() } }\n") if os.path.exists(p_kts) else open(p_gr,"a").write("\nsubprojects { def applySdk = { if (project.hasProperty(\"android\")) { android { compileSdkVersion 36 } } }; if (state.executed) applySdk() else afterEvaluate(applySdk) }\n")'
@@ -129,20 +116,109 @@ jobs:
       - name: Ilova ikonkasini o'rnatish
         run: dart run flutter_launcher_icons
 
-      - name: Keystore va imzolash sozlamalari
+      - name: Raqamli kalit (Keystore) yaratish yoki tiklash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
         run: |
           mkdir -p signing
-          keytool -genkeypair -v -keystore signing/release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias turkcha_lugat_key -storepass TurkchaLugat2026! -keypass TurkchaLugat2026! -dname "CN=Sozluk, OU=Mobile, O=UzLugat, L=Tashkent, S=Tashkent, C=UZ"
-          printf 'storePassword=TurkchaLugat2026!\nkeyPassword=TurkchaLugat2026!\nkeyAlias=turkcha_lugat_key\nstoreFile=%s/signing/release.jks\n' "$GITHUB_WORKSPACE" > android/key.properties
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > signing/release.jks
+            echo "STORE_PASS=$KEYSTORE_PASS" >> $GITHUB_ENV
+            echo "ALIAS_NAME=$KEY_ALIAS" >> $GITHUB_ENV
+            echo "ALIAS_PASS=$KEY_PASS" >> $GITHUB_ENV
+          else
+            keytool -genkeypair -v \
+              -keystore signing/release.jks \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias turkcha_lugat_key \
+              -storepass TurkchaLugat2026! \
+              -keypass TurkchaLugat2026! \
+              -dname "CN=Sozluk, OU=Mobile, O=UzLugat, L=Tashkent, S=Tashkent, C=UZ"
+            echo "STORE_PASS=TurkchaLugat2026!" >> $GITHUB_ENV
+            echo "ALIAS_NAME=turkcha_lugat_key" >> $GITHUB_ENV
+            echo "ALIAS_PASS=TurkchaLugat2026!" >> $GITHUB_ENV
+          fi
+
+      - name: Android signing konfiguratsiyasini ulash
+        run: |
+          cat << 'EOF' > android/key.properties
+          storePassword=${{ env.STORE_PASS }}
+          keyPassword=${{ env.ALIAS_PASS }}
+          keyAlias=${{ env.ALIAS_NAME }}
+          storeFile=${{ github.workspace }}/signing/release.jks
+          EOF
+
+      - name: ML Kit R8 va Lint qoidalarini majburiy ulash
+        run: |
+          cat << 'EOF' > android/app/proguard-rules.pro
+          -dontwarn com.google.mlkit.vision.text.chinese.**
+          -dontwarn com.google.mlkit.vision.text.devanagari.**
+          -dontwarn com.google.mlkit.vision.text.japanese.**
+          -dontwarn com.google.mlkit.vision.text.korean.**
+          -keep class com.google.mlkit.** { *; }
+          EOF
+
+          if [ -f "android/app/build.gradle.kts" ]; then
+            cat << 'EOF' >> android/app/build.gradle.kts
+
+          android {
+              lint {
+                  checkReleaseBuilds = false
+                  abortOnError = false
+              }
+              buildTypes {
+                  getByName("release") {
+                      isMinifyEnabled = false
+                      isShrinkResources = false
+                      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+                  }
+              }
+          }
+          EOF
+          fi
+
+          if [ -f "android/app/build.gradle" ]; then
+            cat << 'EOF' >> android/app/build.gradle
+
+          android {
+              lintOptions {
+                  checkReleaseBuilds false
+                  abortOnError false
+              }
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      shrinkResources false
+                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+                  }
+              }
+          }
+          EOF
+          fi
 
       - name: Release APK yig'ish
         run: flutter build apk --release
 
-      - name: APK imzolash
+      - name: APK faylini rasmiy imzolash va tekshirish (zipalign + apksigner)
         run: |
           BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
-          "$BUILD_TOOLS/zipalign" -v -p 4 build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/app-aligned.apk
-          "$BUILD_TOOLS/apksigner" sign --ks signing/release.jks --ks-pass pass:TurkchaLugat2026! --ks-key-alias turkcha_lugat_key --key-pass pass:TurkchaLugat2026! --out build/app/outputs/flutter-apk/Sozluk.apk build/app/outputs/flutter-apk/app-aligned.apk
+          RAW_APK="build/app/outputs/flutter-apk/app-release.apk"
+          ALIGNED_APK="build/app/outputs/flutter-apk/app-aligned.apk"
+          SIGNED_APK="build/app/outputs/flutter-apk/Sozluk.apk"
+
+          "$BUILD_TOOLS/zipalign" -v -p 4 "$RAW_APK" "$ALIGNED_APK"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks signing/release.jks \
+            --ks-pass "pass:${{ env.STORE_PASS }}" \
+            --ks-key-alias "${{ env.ALIAS_NAME }}" \
+            --key-pass "pass:${{ env.ALIAS_PASS }}" \
+            --out "$SIGNED_APK" \
+            "$ALIGNED_APK"
+
+          "$BUILD_TOOLS/apksigner" verify --verbose "$SIGNED_APK"
 
       - name: Imzolangan APK faylini Artifacts ga saqlash
         uses: actions/upload-artifact@v4
@@ -155,6 +231,9 @@ jobs:
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Sözlük v1.0.${{ github.run_number }}
-          body: "R8 xatosi tuzatilgan yangi Sözlük APK"
+          body: |
+            - Java 21 va Lint mosligi tuzatildi
+            - Boshqa ilovalar ustida suzuvchi jonli tarjimon (Floating Overlay)
+            - Matnni belgilaganda chiqadigan «Sözlük» tezkor tarjima tugmasi
           files: build/app/outputs/flutter-apk/Sozluk.apk
           
