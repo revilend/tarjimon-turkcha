@@ -151,21 +151,31 @@ jobs:
           storeFile=${{ github.workspace }}/signing/release.jks
           EOF
 
-      - name: R8 minifikatsiyani butunlay o'chirish (ML Kit crash oldini olish uchun)
+      - name: ML Kit R8 qoidalarini ulash (ProGuard)
         run: |
-          BUILD_GRADLE=$(find android/app -name "build.gradle" | head -n 1)
-          if [ -n "$BUILD_GRADLE" ]; then
-            sed -i 's/minifyEnabled true/minifyEnabled false/g' "$BUILD_GRADLE"
-            sed -i 's/shrinkResources true/shrinkResources false/g' "$BUILD_GRADLE"
-          fi
-          BUILD_GRADLE_KTS=$(find android/app -name "build.gradle.kts" | head -n 1)
-          if [ -n "$BUILD_GRADLE_KTS" ]; then
-            sed -i 's/isMinifyEnabled = true/isMinifyEnabled = false/g' "$BUILD_GRADLE_KTS"
-            sed -i 's/isShrinkResources = true/isShrinkResources = false/g' "$BUILD_GRADLE_KTS"
-          fi
+          cat << 'EOF' > android/app/proguard-rules.pro
+          -dontwarn com.google.mlkit.vision.text.chinese.**
+          -dontwarn com.google.mlkit.vision.text.devanagari.**
+          -dontwarn com.google.mlkit.vision.text.japanese.**
+          -dontwarn com.google.mlkit.vision.text.korean.**
+          -keep class com.google.mlkit.** { *; }
+          EOF
+
+          python3 -c '
+          import os
+          for p in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
+              if os.path.exists(p):
+                  txt = open(p, "r", encoding="utf-8").read()
+                  if "proguard-rules.pro" not in txt:
+                      if p.endswith(".kts"):
+                          txt = txt.replace("signingConfig = signingConfigs.getByName(\"debug\")", "signingConfig = signingConfigs.getByName(\"debug\")\n            isMinifyEnabled = false\n            isShrinkResources = false\n            proguardFiles(getDefaultProguardFile(\"proguard-android-optimize.txt\"), \"proguard-rules.pro\")")
+                      else:
+                          txt = txt.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.debug\n            minifyEnabled false\n            shrinkResources false\n            proguardFiles getDefaultProguardFile(\"proguard-android-optimize.txt\"), \"proguard-rules.pro\"")
+                      open(p, "w", encoding="utf-8").write(txt)
+          '
 
       - name: Release APK yig'ish
-        run: flutter build apk --release --no-shrink
+        run: flutter build apk --release
 
       - name: APK faylini rasmiy imzolash va tekshirish (zipalign + apksigner)
         run: |
@@ -201,3 +211,4 @@ jobs:
             - Boshqa ilovalar ustida suzuvchi jonli tarjimon (Floating Overlay)
             - Matnni belgilaganda chiqadigan «Sözlük» tezkor tarjima tugmasi
           files: build/app/outputs/flutter-apk/Sozluk.apk
+          
