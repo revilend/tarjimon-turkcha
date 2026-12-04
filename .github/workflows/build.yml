@@ -151,7 +151,7 @@ jobs:
           storeFile=${{ github.workspace }}/signing/release.jks
           EOF
 
-      - name: ML Kit R8 qoidalarini ulash (ProGuard)
+      - name: ML Kit R8 qoidalarini majburiy ulash
         run: |
           cat << 'EOF' > android/app/proguard-rules.pro
           -dontwarn com.google.mlkit.vision.text.chinese.**
@@ -161,18 +161,35 @@ jobs:
           -keep class com.google.mlkit.** { *; }
           EOF
 
-          python3 -c '
-          import os
-          for p in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
-              if os.path.exists(p):
-                  txt = open(p, "r", encoding="utf-8").read()
-                  if "proguard-rules.pro" not in txt:
-                      if p.endswith(".kts"):
-                          txt = txt.replace("signingConfig = signingConfigs.getByName(\"debug\")", "signingConfig = signingConfigs.getByName(\"debug\")\n            isMinifyEnabled = false\n            isShrinkResources = false\n            proguardFiles(getDefaultProguardFile(\"proguard-android-optimize.txt\"), \"proguard-rules.pro\")")
-                      else:
-                          txt = txt.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.debug\n            minifyEnabled false\n            shrinkResources false\n            proguardFiles getDefaultProguardFile(\"proguard-android-optimize.txt\"), \"proguard-rules.pro\"")
-                      open(p, "w", encoding="utf-8").write(txt)
-          '
+          if [ -f "android/app/build.gradle.kts" ]; then
+            cat << 'EOF' >> android/app/build.gradle.kts
+
+          android {
+              buildTypes {
+                  getByName("release") {
+                      isMinifyEnabled = false
+                      isShrinkResources = false
+                      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+                  }
+              }
+          }
+          EOF
+          fi
+
+          if [ -f "android/app/build.gradle" ]; then
+            cat << 'EOF' >> android/app/build.gradle
+
+          android {
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      shrinkResources false
+                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+                  }
+              }
+          }
+          EOF
+          fi
 
       - name: Release APK yig'ish
         run: flutter build apk --release
@@ -211,4 +228,4 @@ jobs:
             - Boshqa ilovalar ustida suzuvchi jonli tarjimon (Floating Overlay)
             - Matnni belgilaganda chiqadigan «Sözlük» tezkor tarjima tugmasi
           files: build/app/outputs/flutter-apk/Sozluk.apk
-          
+        
